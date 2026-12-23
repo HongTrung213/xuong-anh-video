@@ -83,10 +83,10 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         gl.show(project, positionMs, false)
     }
 
-    private fun resize(list: ArrayList<Deck>, n: Int, open: (Int, Deck) -> Unit) {
+    private fun resize(list: ArrayList<Deck>, n: Int, sight: Boolean, open: (Int, Deck) -> Unit) {
         while (list.size > n) list.removeAt(list.size - 1).player.release()
         while (list.size < n) {
-            val d = Deck(ctx)
+            val d = Deck(ctx, sight = sight)
             d.player.addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     Log.e("Xuong", "deck", e)
@@ -100,8 +100,8 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
 
     fun setProject(p: Project) {
         project = p
-        resize(films, p.pips.maxOfOrNull { it.lane + 1 } ?: 0) { k, d -> surface(k, d.player) }
-        resize(tapes, p.sounds.maxOfOrNull { it.lane + 1 } ?: 0) { _, _ -> }
+        resize(films, p.pips.maxOfOrNull { it.lane + 1 } ?: 0, true) { k, d -> surface(k, d.player) }
+        resize(tapes, p.sounds.maxOfOrNull { it.lane + 1 } ?: 0, false) { _, _ -> }
         var at = 0L
         var moved = lead.set(p.clips.map { c -> Seg(at, c.durMs, c.uri, c.inMs, c.outMs, c.speed, if (c.audio) c.volume else 0f, image = c.image).also { at += c.durMs } })
         // Hàng chỉ có ảnh thì không cần trình phát

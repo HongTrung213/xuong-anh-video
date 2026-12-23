@@ -156,7 +156,7 @@ class DeviceTest {
     @Test fun rowsWaitForMain() = runBlocking {
         val a = Uri.fromFile(asset("a.mp4")).toString(); val b = Uri.fromFile(asset("b.mp4")).toString(); val m = Uri.fromFile(asset("m.mp3")).toString()
         val p = withContext(Dispatchers.Main) { Preview(ctx) { Log.e("Xuong", it) } }
-        val project = Project(clips = listOf(Clip(a, false, 4000, 640, 360, true)), pips = listOf(Pip(Clip(b, false, 3000, 640, 360))), sounds = listOf(Sound(m, "m", 2000)))
+        val project = Project(clips = listOf(Clip(a, false, 4000, 640, 360, true)), pips = listOf(Pip(Clip(b, false, 3000, 640, 360), startMs = 400)), sounds = listOf(Sound(m, "m", 2000)))
         val decks = Preview::class.java.getDeclaredMethod("getDecks").apply { isAccessible = true }
         var ahead = 0L; var moved = 0
         withContext(Dispatchers.Main) { p.setProject(project); p.play() }
@@ -164,7 +164,7 @@ class DeviceTest {
             kotlinx.coroutines.delay(100)
             withContext(Dispatchers.Main) {
                 val at = (decks.invoke(p) as List<*>).map { (it as Deck).now() ?: 0 }
-                if (p.positionMs == 0L) ahead = maxOf(ahead, at.max()); moved = at.count { it > 100 }
+                if (p.positionMs == 0L) ahead = maxOf(ahead, at.max()); moved = at.count { it > 600 }
                 if (n % 10 == 0) Log.i("PROBE", "chinh=${p.positionMs} phu=$at")
             }
             if (p.positionMs > 1200 && moved == 2) break

@@ -16,7 +16,7 @@ import androidx.media3.exoplayer.source.SilenceMediaSource
 
 /** Trình phát của một hàng. Ảnh và khoảng trống được thay bằng đoạn im lặng nên cả hàng là một danh sách liền mạch. */
 @OptIn(UnstableApi::class)
-class Deck(private val ctx: Context, main: Boolean = false) {
+class Deck(private val ctx: Context, main: Boolean = false, private val sight: Boolean = true) {
     val player: ExoPlayer = ExoPlayer.Builder(ctx).setSeekParameters(SeekParameters.EXACT)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), main)
         .setHandleAudioBecomingNoisy(main).build()
@@ -33,10 +33,17 @@ class Deck(private val ctx: Context, main: Boolean = false) {
 
     private fun tune() { val s = seg ?: return; if (player.playbackParameters.speed != s.speed) player.playbackParameters = PlaybackParameters(s.speed) }
 
+    /** Không giải mã thứ không dùng tới: tiếng của hàng đã tắt tiếng, hình của hàng âm thanh. */
+    private fun quiet(mute: Boolean) {
+        val p = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, mute).setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !sight).build()
+        if (p != player.trackSelectionParameters) player.trackSelectionParameters = p
+    }
+
     /** Trả về true nếu phải nạp lại danh sách phát, khi đó cần tua về chỗ cũ. */
     fun set(list: List<Seg>): Boolean {
         val key = list.map { listOf(it.uri, it.startMs, it.durMs, it.inMs, it.outMs, it.speed) }
         segs = list
+        quiet(list.any { it.uri != null && !it.image } && list.all { it.uri == null || it.image || it.volume == 0f })
         if (key == structure) { tune(); return false }
         structure = key
         val f = DefaultMediaSourceFactory(ctx)
