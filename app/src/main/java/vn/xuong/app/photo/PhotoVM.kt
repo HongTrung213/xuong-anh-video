@@ -1,0 +1,278 @@
+package vn.xuong.app.photo
+
+import android.app.ActivityManager
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import vn.xuong.app.core.*
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class PhotoVM(app: Application) : AndroidViewModel(app) {
+    private val ctx get() = getApplication<Application>()
+    private val store = Projects.get(app)
+    val render = DocRender(app)
+    val maxSide = if ((app.getSystemService(ActivityManager::class.java)).largeMemoryClass >= 384) 4096 else 3000
+
+    var id = newId(); private set
+    var doc by mutableStateOf<Doc?>(null); private set
+    var selected by mutableStateOf<String?>(null)
+    var live by mutableStateOf<Stroke?>(null)
+    var compare by mutableStateOf(false)
+    var busy by mutableStateOf<String?>(null); private set
+    var message by mutableStateOf<String?>(null)
+    var saved by mutableStateOf<Uri?>(null)
+    var savedMime = "image/jpeg"; private set
+    var preview by mutableStateOf<ImageBitmap?>(null); private set
+    /** Khung cắt đang chỉnh: chỉ xem thử, chưa ghi vào [doc]. */
+    var draft by mutableStateOf<Doc?>(null)
+
+    private var undo by mutableStateOf(listOf<Doc>())
+    private var redo by mutableStateOf(listOf<Doc>())
+    val canUndo get() = undo.isNotEmpty()
+    val canRedo get() = redo.isNotEmpty()
+    private var lastKey = ""
+    private var lastAt = 0L
+    private val saving = Mutex()
+
+    init {
+        viewModelScope.launch {
+            val ring = arrayOfNulls<Bitmap>(3)
+            var n = 0
+            snapshotFlow { Triple(draft ?: doc, live, compare) }.conflate().collect { (d0, l, cmp) ->
+                if (d0 == null) { preview = null; return@collect }
+                val d = if (cmp) d0.copy(layers = d0.layers.map { it.copy(grade = Grade(), fx = emptyList()) }.let { ls -> ls.filter { it.locked }.ifEmpty { ls.take(1) } }) else d0
+                try {
+                    val k = min(1f, VIEW / max(d.w, d.h).toFloat()).let { if (max(d.w, d.h) < VIEW) VIEW / max(d.w, d.h).toFloat() else it }
+                    val w = max(1, (d.w * k).roundToInt()); val h = max(1, (d.h * k).roundToInt())
+                    val i = n++ % 3
+                    val b = ring[i]?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { ring[i] = it }
+                    withContext(Dispatchers.Default) { render.draw(d, b, l) }
+                    preview = b.asImageBitmap()
+                } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("Không vẽ được ảnh", e) }
+            }
+        }
+    }
+
+    private fun report(what: String, e: Throwable) {
+        Log.e("Xuong", what, e)
+        message = if (e is OutOfMemoryError) "$what: máy hết bộ nhớ. Thử bớt lớp hoặc dùng ảnh nhỏ hơn." else "$what. ${e.message ?: e.javaClass.simpleName}"
+    }
+
+    private fun work(label: String, f: suspend () -> Unit) {
+        if (busy != null) return
+        busy = label
+        viewModelScope.launch {
+            try { f() } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("$label không thành công", e) } finally { busy = null }
+        }
+    }
+
+    // --- mở và lưu nháp ---
+
+    private fun begin(newId: String, d: Doc) {
+        id = newId; doc = d; undo = emptyList(); redo = emptyList(); draft = null; live = null; lastKey = ""
+        selected = d.layers.lastOrNull()?.id
+    }
+
+    fun openPhoto(uri: Uri) { close(); work("Mở ảnh") {
+        val b = withContext(Dispatchers.IO) { Media.load(ctx, uri, maxSide) }
+        begin(newId(), Doc(b.width, b.height, 0, listOf(Layer("Ảnh gốc", Place(b.width / 2f, b.height / 2f), Pix(b), locked = true))))
+    } }
+
+    fun blank(w: Int, h: Int, color: Int) { close(); begin(newId(), Doc(w, h, color)); selected = null }
+
+    fun openDraft(draftId: String) { close(); work("Mở bản nháp") { val d = withContext(Dispatchers.IO) { store.loadPhoto(draftId) }; begin(draftId, d) } }
+
+    fun close() { doc = null; preview = null; draft = null; live = null; undo = emptyList(); redo = emptyList(); selected = null; saved = null }
+
+    /** Tự lưu khi rời màn hình. Các lần lưu nối đuôi nhau, không ghi chồng. */
+    suspend fun autosave() {
+        val d = doc ?: return
+        val i = id
+        try { saving.withLock { withContext(Dispatchers.IO) { store.savePhoto(i, d, render.small(d.copy(bg = if (d.bg == 0) Color.WHITE else d.bg), 360)) } } } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("Không lưu được bản nháp", e) }
+    }
+
+    // --- sửa có hoàn tác ---
+
+    /** Các thay đổi cùng [key] liền nhau (kéo thanh trượt, kéo layer) chỉ tính là một bước hoàn tác. */
+    fun edit(key: String = "", f: (Doc) -> Doc) {
+        val d = doc ?: return
+        val now = System.currentTimeMillis()
+        val n = f(d)
+        if (n == d) return
+        if (key.isEmpty() || key != lastKey || now - lastAt > 1200) { undo = trim(undo + d); redo = emptyList() }
+        lastKey = key; lastAt = now
+        doc = n
+    }
+
+    /** Bỏ các bước cũ nhất khi lịch sử giữ quá nhiều ảnh lớn. */
+    private fun trim(h: List<Doc>): List<Doc> {
+        var l = h.takeLast(60)
+        fun mb(x: List<Doc>) = x.flatMap { d -> d.layers.flatMap { listOfNotNull(it.pix, it.mask) } }.toSet().sumOf { it.bmp.byteCount.toLong() } / 1_048_576
+        val limit = maxSide / 8
+        while (l.size > 2 && mb(l) > limit) l = l.drop(1)
+        return l
+    }
+
+    fun undo() { val d = doc ?: return; val p = undo.lastOrNull() ?: return; undo = undo.dropLast(1); redo = redo + d; doc = p; lastKey = ""; fixSelection() }
+    fun redo() { val d = doc ?: return; val p = redo.lastOrNull() ?: return; redo = redo.dropLast(1); undo = undo + d; doc = p; lastKey = ""; fixSelection() }
+    private fun fixSelection() { if (doc?.layer(selected) == null) selected = doc?.layers?.lastOrNull()?.id }
+
+    val current get() = doc?.layer(selected)
+    fun editLayer(key: String = "", f: (Layer) -> Layer) { val s = selected ?: return; edit(if (key.isEmpty()) "" else "$key:$s") { it.update(s, f) } }
+
+    fun add(l: Layer) { edit { it.copy(layers = it.layers + l) }; selected = l.id }
+
+    fun addImage(uri: Uri) = work("Thêm ảnh") {
+        val d = doc ?: return@work
+        val b = withContext(Dispatchers.IO) { Media.load(ctx, uri, maxSide * 3 / 4) }
+        val k = min(d.w * .7f / b.width, d.h * .7f / b.height)
+        add(Layer("Ảnh ${d.layers.size + 1}", Place(d.w / 2f, d.h / 2f, k), Pix(b)))
+    }
+
+    fun addSpec(s: TextSpec, name: String) { val d = doc ?: return; add(Layer(name, Place(d.w / 2f, d.h / 2f), spec = s, em = min(d.w, d.h) * .11f)) }
+
+    fun deleteLayer(lid: String) { edit { d -> d.copy(layers = d.layers.filter { it.id != lid }) }; fixSelection() }
+    fun duplicate(lid: String) {
+        val d = doc ?: return
+        val i = d.layers.indexOfFirst { it.id == lid }; if (i < 0) return
+        val c = d.layers[i].let { it.copy(id = newId(), name = it.name + " (bản sao)", locked = false, at = it.at.copy(cx = it.at.cx + d.w * .04f, cy = it.at.cy + d.h * .04f)) }
+        edit { it.copy(layers = it.layers.toMutableList().apply { add(i + 1, c) }) }
+        selected = c.id
+    }
+    fun moveLayer(lid: String, up: Boolean) = edit { d ->
+        val i = d.layers.indexOfFirst { it.id == lid }; val j = if (up) i + 1 else i - 1
+        if (i < 0 || j !in d.layers.indices) d else d.copy(layers = d.layers.toMutableList().apply { add(j, removeAt(i)) })
+    }
+
+    /** Layer nào nằm dưới điểm chạm, tính từ trên xuống. */
+    fun hit(x: Float, y: Float): Layer? = doc?.layers?.lastOrNull { l ->
+        if (!l.visible || l.paint) return@lastOrNull false
+        val n = render.natural(l); val (px, py) = l.at.toLayer(x, y, n.x, n.y)
+        val m = if (l.spec != null) l.em * .15f else 0f
+        px in -m..n.x + m && py in -m..n.y + m
+    }
+
+    // --- cọ, tẩy, xóa vật thể ---
+
+    /** Layer sẽ nhận nét cọ. Vẽ luôn vào một layer vẽ riêng để không đụng ảnh gốc. */
+    fun strokeTarget(kind: StrokeKind): Layer? {
+        val d = doc ?: return null
+        val cur = current
+        if (kind == StrokeKind.PAINT) {
+            if (cur?.paint == true) return cur
+            d.layers.lastOrNull()?.takeIf { it.paint }?.let { selected = it.id; return it }
+            val k = min(1f, 2560f / max(d.w, d.h))
+            val b = Bitmap.createBitmap(max(1, (d.w * k).roundToInt()), max(1, (d.h * k).roundToInt()), Bitmap.Config.ARGB_8888)
+            val l = Layer("Nét vẽ", Place(d.w / 2f, d.h / 2f, 1f / k), Pix(b), paint = true)
+            add(l); return l
+        }
+        val l = cur ?: d.layers.lastOrNull { it.pix != null }?.also { selected = it.id } ?: return null
+        if (l.pix != null) return l
+        val spec = l.spec ?: return null
+        val b = SpecDraw.get(ctx).render(spec, l.em * l.at.scale)
+        val n = render.natural(l)
+        val r = l.copy(spec = null, pix = Pix(b), at = l.at.copy(scale = l.at.scale * n.x / b.width))
+        edit { it.update(l.id) { r } }
+        return r
+    }
+
+    private val strokes = Mutex()
+
+    /** Ghi nét vừa vẽ. Các nét vẽ nhanh liên tiếp được xếp hàng, không mất nét nào. */
+    fun commitStroke() {
+        val s = live ?: return
+        if (s.pts.isEmpty()) { live = null; return }
+        if (s.kind == StrokeKind.REMOVE) { if (busy != null) { live = null; return }; busy = "Đang xóa vật thể" }
+        viewModelScope.launch {
+            try {
+                strokes.withLock {
+                    val l = doc?.layer(s.layerId) ?: return@withLock
+                    val p = l.pix ?: return@withLock
+                    val r = withContext(Dispatchers.Default) {
+                        when (s.kind) {
+                            StrokeKind.PAINT -> Ops.paint(p, s) to l.mask
+                            StrokeKind.ERASE, StrokeKind.RESTORE -> p to Ops.maskStroke(p, l.mask, s)
+                            StrokeKind.REMOVE -> Ops.remove(p, s) to l.mask
+                        }
+                    }
+                    edit { d -> d.update(l.id) { it.copy(pix = r.first, mask = r.second) } }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("Không ghi được nét cọ", e) } finally {
+                if (live === s) live = null
+                if (s.kind == StrokeKind.REMOVE) busy = null
+            }
+        }
+    }
+
+    private fun maskWork(label: String, f: (Layer, Pix) -> Pix?) {
+        val l = current ?: return
+        val p = l.pix ?: run { message = "Chọn một lớp ảnh trước đã"; return }
+        work(label) {
+            val m = withContext(Dispatchers.Default) { f(l, p) }
+            if (m == null) message = "Không tìm thấy người trong ảnh. Hãy dùng Đũa thần hoặc Tẩy." else editLayer { it.copy(mask = m) }
+        }
+    }
+
+    fun cutPerson() = maskWork("Tách người") { _, p -> Ops.cutPerson(p) }
+    fun wand(x: Float, y: Float, tol: Float) = maskWork("Đũa thần") { l, p ->
+        val (px, py) = l.at.toLayer(x, y, p.bmp.width.toFloat(), p.bmp.height.toFloat())
+        if (px < 0 || py < 0 || px >= p.bmp.width || py >= p.bmp.height) l.mask ?: Pix(Ops.freshMask(p)) else Ops.wand(p, l.mask, px, py, tol)
+    }
+    fun invertMask() = maskWork("Đảo vùng") { l, p -> Ops.invert(p, l.mask) }
+    fun clearMask() = editLayer { it.copy(mask = null) }
+
+    /** Giữ người rõ nét, làm mờ nền: tách ảnh thành hai layer. */
+    fun portrait() {
+        val l = current ?: return
+        val p = l.pix ?: run { message = "Chọn một lớp ảnh trước đã"; return }
+        work("Làm mờ nền") {
+            val m = withContext(Dispatchers.Default) { Ops.cutPerson(p) }
+            if (m == null) { message = "Không tìm thấy người trong ảnh"; return@work }
+            edit { d ->
+                val i = d.layers.indexOfFirst { it.id == l.id }
+                d.copy(layers = d.layers.toMutableList().apply {
+                    set(i, l.copy(name = "Nền mờ", fx = l.fx + FxUse("blur", .3f)))
+                    add(i + 1, l.copy(id = newId(), name = "Người", mask = m, locked = true))
+                })
+            }
+        }
+    }
+
+    // --- lưu ảnh ---
+
+    fun export(png: Boolean) = work("Lưu ảnh") {
+        val d = doc ?: return@work
+        val mime = if (png) "image/png" else "image/jpeg"
+        val uri = withContext(Dispatchers.Default) {
+            val b = render.full(if (!png && d.bg == 0) d.copy(bg = Color.WHITE) else d)
+            withContext(Dispatchers.IO) {
+                Media.publish(ctx, false, "Xuong_${Media.stamp()}.${if (png) "png" else "jpg"}", mime) {
+                    check(b.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, it)) { "Không nén được ảnh" }
+                }
+            }
+        }
+        savedMime = mime; saved = uri
+        autosave()
+    }
+
+    companion object { const val VIEW = 1440 }
+}
