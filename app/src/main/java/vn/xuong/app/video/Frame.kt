@@ -29,6 +29,8 @@ class FrameRenderer(private val ctx: Context) {
     private var tinyA: Fbo? = null
     private var tinyB: Fbo? = null
     private var last: Fbo? = null
+    private var stage: Fbo? = null
+    private var layer: Fbo? = null
     private var lastOwner: String? = null
     private class Tex(val id: Int, val w: Float, val h: Float, var used: Long)
     private val overlays = HashMap<Any, Tex>()
@@ -67,7 +69,7 @@ class FrameRenderer(private val ctx: Context) {
     }
 
     /** Vẽ vào khung đích do [bind] chọn. [localMs] tính từ đầu clip, theo thời gian đã đổi tốc độ. */
-    fun render(pr: Project, i: Int, localMs: Long, src: Source, w: Int, h: Int, bind: () -> Unit) {
+    fun render(pr: Project, i: Int, localMs: Long, src: Source, w: Int, h: Int, pips: List<Pair<Pip, Source>> = emptyList(), bind: () -> Unit) {
         val c = pr.clips[i]
         glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE)
         val fw = w.toFloat(); val fh = h.toFloat()
@@ -105,9 +107,77 @@ class FrameRenderer(private val ctx: Context) {
             last = fit(last, w, h); last!!.bind(); styler.copy(cur, false); lastOwner = c.id
         }
 
+        if (pips.isNotEmpty()) {
+            stage = fit(stage, w, h); stage!!.bind(); styler.copy(cur, false)
+            for ((q, s) in pips.sortedBy { it.first.lane }) drawPip(q, s, now, w, h)
+            cur = stage!!.tex
+        }
         bind()
         styler.copy(cur, false)
         drawOverlays(pr, now, w, h)
+    }
+
+    /** Hình chồng: lấy hình, xóa phông, chỉnh màu ở đúng cỡ sẽ hiện, rồi đặt lên [stage]. */
+    private fun drawPip(q: Pip, src: Source, now: Long, w: Int, h: Int) {
+        val short = min(w, h).toFloat(); val c = q.clip
+        val a = animate(q.anim, now - q.startMs, q.endMs - now)
+        val (bw, bh) = q.box
+        val pw = bw * q.size * short; val ph = bh * q.size * short
+        val k = min(1f, 2.5f * short / max(pw, ph))
+        val lw = max(2, (pw * k).roundToInt()); val lh = max(2, (ph * k).roundToInt())
+        layer = fit(layer, lw, lh)
+        val m = FloatArray(16)
+        Matrix.setIdentityM(m, 0)
+        Matrix.translateM(m, 0, .5f, .5f, 0f)
+        Matrix.scaleM(m, 0, if (c.flip) -1f else 1f, 1f, 1f)
+        Matrix.rotateM(m, 0, 90f * c.turns, 0f, 0f, 1f)
+        Matrix.translateM(m, 0, -.5f, -.5f, 0f)
+        val p = styler.program(if (src.oes) "pip-oes" else "pip") {
+            (if (src.oes) "#extension GL_OES_EGL_image_external : require\n" else "") + """
+            precision highp float; varying vec2 vUv;
+            uniform ${if (src.oes) "samplerExternalOES" else "sampler2D"} uSrc; uniform mat4 uSt, uTurn; uniform vec3 uKey; uniform float uKeyAmt;
+            vec2 chroma(vec3 c) { return vec2(dot(c, vec3(-0.169, -0.331, 0.5)), dot(c, vec3(0.5, -0.419, -0.081))); }
+            void main() {
+              vec4 c = texture2D(uSrc, (uSt * vec4(clamp((uTurn * vec4(vUv, 0.0, 1.0)).xy, 0.001, 0.999), 0.0, 1.0)).xy);
+              if (uKeyAmt > 0.0) {
+                float d = distance(chroma(c.rgb), chroma(uKey)), r = uKeyAmt * 0.5;
+                float keep = smoothstep(r, r + 0.1, d);
+                float spill = 1.0 - smoothstep(r, r + 0.3, d);
+                if (uKey.g > uKey.b) c.g = mix(c.g, min(c.g, max(c.r, c.b)), spill); else c.b = mix(c.b, min(c.b, max(c.r, c.g)), spill);
+                c *= keep;
+              }
+              gl_FragColor = c;
+            }"""
+        }
+        layer!!.bind(); p.use()
+        p.tex("uSrc", 0, src.tex, src.oes); p.m4("uSt", src.st); p.m4("uTurn", m)
+        val key = q.key ?: 0
+        p.v3("uKey", floatArrayOf((key shr 16 and 255) / 255f, (key shr 8 and 255) / 255f, (key and 255) / 255f)); p.f("uKeyAmt", if (q.key == null) 0f else max(.02f, q.keyAmt))
+        p.draw()
+        val tex = styler.apply(layer!!.tex, lw, lh, c.grade, c.fx, (now % 600_000) / 1000f)
+
+        val tw = pw * a.scale; val th = ph * a.scale
+        Matrix.setIdentityM(m, 0)
+        Matrix.translateM(m, 0, .5f, .5f, 0f)
+        Matrix.scaleM(m, 0, 1 / tw, 1 / th, 1f)
+        Matrix.rotateM(m, 0, q.rot + a.rot, 0f, 0f, 1f)
+        Matrix.translateM(m, 0, -(q.cx + a.dx) * w, -(1 - q.cy - a.dy) * h, 0f)
+        Matrix.scaleM(m, 0, w.toFloat(), h.toFloat(), 1f)
+        val o = styler.program("pip-put") {
+            """precision highp float; varying vec2 vUv; uniform sampler2D uTex; uniform mat4 uInv; uniform float uAlpha, uRound; uniform vec2 uSize;
+            void main() {
+              vec2 u = (uInv * vec4(vUv, 0.0, 1.0)).xy;
+              float r = uRound * 0.5 * min(uSize.x, uSize.y);
+              vec2 d = abs(u - 0.5) * uSize - uSize * 0.5 + r;
+              float e = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+              gl_FragColor = texture2D(uTex, clamp(u, 0.0, 1.0)) * uAlpha * clamp(0.5 - e, 0.0, 1.0);
+            }"""
+        }
+        stage!!.bind(false)
+        glEnable(GL_BLEND)
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE)
+        o.use(); o.tex("uTex", 0, tex); o.m4("uInv", m); o.f("uAlpha", q.opacity * a.alpha); o.f("uRound", q.round); o.f("uSize", tw, th); o.draw()
+        glDisable(GL_BLEND)
     }
 
     private fun drawOverlays(pr: Project, now: Long, w: Int, h: Int) {
@@ -159,8 +229,8 @@ class FrameRenderer(private val ctx: Context) {
 
     fun release() {
         styler.release()
-        listOf(base, mixed, tinyA, tinyB, last).forEach { it?.release() }
-        base = null; mixed = null; tinyA = null; tinyB = null; last = null
+        listOf(base, mixed, tinyA, tinyB, last, stage, layer).forEach { it?.release() }
+        base = null; mixed = null; tinyA = null; tinyB = null; last = null; stage = null; layer = null
         overlays.values.forEach { deleteTexture(it.id) }; overlays.clear()
     }
 

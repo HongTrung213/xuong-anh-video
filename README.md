@@ -18,11 +18,13 @@ Tải file [tai-ve/Xuong.apk](tai-ve/Xuong.apk) (bấm vào file rồi chọn n�
 
 ## Dựng video
 
+- Nhiều hàng trên timeline: 1 hàng chính, thêm tối đa 4 hàng video hoặc ảnh chồng lên và 6 hàng âm thanh; kéo để đổi thời điểm hoặc đổi hàng
+- Video chồng: phóng, xoay, bo góc, chỉnh độ trong, xóa phông xanh
 - Ghép video và ảnh, tách, kéo mép để cắt, đổi thứ tự
 - Tốc độ 0,25 đến 4 lần, âm lượng từng clip
 - 18 kiểu chuyển cảnh, dùng chung toàn bộ hiệu ứng và bộ lọc với phần ảnh
 - Chữ, phụ đề, nhãn dán, ảnh dán, có hiệu ứng động
-- Nhạc nền lặp lại, nhỏ dần đầu cuối
+- Nhạc, giọng nói, tiếng tách ra từ video; có dạng sóng, lặp lại, to nhỏ dần đầu cuối
 - Khung 9:16, 16:9, 1:1, 4:5, 3:4, 21:9
 - Xuất MP4 từ 720p tới 4K, 24 đến 60 hình/giây
 

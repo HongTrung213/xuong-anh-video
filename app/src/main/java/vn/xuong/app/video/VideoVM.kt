@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,6 +62,13 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     var preview: Preview? = null; private set
     var clipId by mutableStateOf<String?>(null)
     var overlayId by mutableStateOf<String?>(null)
+    var pipId by mutableStateOf<String?>(null)
+    var soundId by mutableStateOf<String?>(null)
+    val nothingPicked get() = clipId == null && overlayId == null && pipId == null && soundId == null
+
+    /** Mỗi lúc chỉ chọn một thứ; gọi không tham số để bỏ chọn. */
+    fun pick(clip: String? = null, overlay: String? = null, pip: String? = null, sound: String? = null) { clipId = clip; overlayId = overlay; pipId = pip; soundId = sound }
+
     var busy by mutableStateOf<String?>(null); private set
     var message by mutableStateOf<String?>(null)
     var exporting by mutableStateOf<Float?>(null); private set
@@ -93,7 +101,7 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     private fun begin(pid: String, p: Project) {
         id = pid; undo = emptyList(); redo = emptyList(); lastKey = ""
         preview = Preview(ctx) { message = it }
-        project = p; clipId = null; overlayId = null
+        project = p; pick()
         preview?.setProject(p)
     }
 
@@ -124,16 +132,17 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
 
     fun openDraft(pid: String) { close(); id = pid; work("Mở bản nháp") {
         val p = withContext(Dispatchers.IO) { store.loadVideo(pid) }
-        val live = withContext(Dispatchers.IO) { p.clips.filter { c -> runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(c.uri), "r")?.use { true } }.getOrNull() == true } }
-        val lost = p.clips.size - live.size
+        val ok = withContext(Dispatchers.IO) { (p.clips.map { it.uri } + p.pips.map { it.clip.uri } + p.sounds.map { it.uri }).toSet().filter { u -> runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(u), "r")?.use { true } }.getOrNull() == true } }
+        val live = p.clips.filter { it.uri in ok }; val pips = p.pips.filter { it.clip.uri in ok }; val sounds = p.sounds.filter { it.uri in ok }
+        val lost = p.clips.size - live.size + p.pips.size - pips.size + p.sounds.size - sounds.size
         if (live.isEmpty()) { message = "Các video gốc của bản nháp này đã bị xóa khỏi máy"; return@work }
-        begin(pid, p.copy(clips = live))
-        if (lost > 0) message = "$lost clip đã bị xóa khỏi máy nên được bỏ ra khỏi bản nháp"
+        begin(pid, p.copy(clips = live, pips = pips, sounds = sounds).settled())
+        if (lost > 0) message = "$lost video hoặc bài nhạc đã bị xóa khỏi máy nên được bỏ ra khỏi bản nháp"
     } }
 
     fun close() {
         preview?.release(); preview = null; project = null; undo = emptyList(); redo = emptyList(); saved = null
-        thumbs.clear(); asked.evictAll()
+        thumbs.clear(); asked.evictAll(); waves.clear()
         viewModelScope.launch(thumbThread) { reader?.second?.release(); reader = null }
     }
 
@@ -159,7 +168,8 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     }
 
     /** Lớp phủ không được nằm ngoài video. */
-    private fun clean(p: Project): Project {
+    private fun clean(q: Project): Project {
+        val p = q.settled(pipId ?: soundId)
         val d = p.durMs
         if (d <= 0 || p.overlays.none { it.endMs > d }) return p
         return p.copy(overlays = p.overlays.map { o -> if (o.endMs <= d) o else { val s = min(o.startMs, max(0, d - 500)); o.copy(startMs = s, endMs = d) } })
@@ -169,6 +179,8 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
         project = p; preview?.setProject(p)
         if (p.clips.none { it.id == clipId }) clipId = null
         if (p.overlays.none { it.id == overlayId }) overlayId = null
+        if (p.pips.none { it.id == pipId }) pipId = null
+        if (p.sounds.none { it.id == soundId }) soundId = null
     }
 
     fun undo() { val p = project ?: return; val u = undo.lastOrNull() ?: return; undo = undo.dropLast(1); redo = redo + p; lastKey = ""; set(u) }
@@ -176,8 +188,12 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
 
     val clip get() = project?.clips?.find { it.id == clipId }
     val overlay get() = project?.overlays?.find { it.id == overlayId }
-    /** Clip đang chọn, hoặc clip dưới vạch phát nếu chưa chọn gì. */
-    fun target(): Clip? = clip ?: project?.let { p -> p.clips.getOrNull(p.indexAt(preview?.positionMs ?: 0)) }
+    val pip get() = project?.pips?.find { it.id == pipId }
+    val sound get() = project?.sounds?.find { it.id == soundId }
+    fun editPip(key: String = "", f: (Pip) -> Pip) { val o = pip ?: return; edit(if (key.isEmpty()) "" else "$key:${o.id}") { it.updatePip(o.id, f) } }
+    fun editSound(key: String = "", f: (Sound) -> Sound) { val o = sound ?: return; edit(if (key.isEmpty()) "" else "$key:${o.id}") { it.updateSound(o.id, f) } }
+    /** Clip đang chọn ở hàng chính hoặc hàng chồng, hoặc clip dưới vạch phát nếu chưa chọn gì. */
+    fun target(): Clip? = clip ?: pip?.clip ?: project?.let { p -> p.clips.getOrNull(p.indexAt(preview?.positionMs ?: 0)) }
     fun editClip(key: String = "", f: (Clip) -> Clip) { val c = target() ?: return; edit(if (key.isEmpty()) "" else "$key:${c.id}") { it.update(c.id, f) } }
     fun editOverlay(key: String = "", f: (Overlay) -> Overlay) { val o = overlay ?: return; edit(if (key.isEmpty()) "" else "$key:${o.id}") { it.updateOverlay(o.id, f) } }
 
@@ -190,12 +206,26 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
 
     fun split() {
         val t = preview?.positionMs ?: return
-        val n = project?.split(t)
-        if (n == null) message = "Đưa vạch phát vào giữa clip rồi bấm Tách" else { edit { n }; clipId = null }
+        val p = project ?: return
+        val m = Project.MIN
+        val q = pip; val s = sound
+        val n = when {
+            q != null -> { val d = t - q.startMs
+                if (d < m || q.clip.durMs - d < m) null else { val cut = q.clip.inMs + (d * q.clip.speed).toLong()
+                    p.copy(pips = p.pips.flatMap { if (it.id == q.id) listOf(q.copy(clip = q.clip.copy(outMs = cut)), q.copy(clip = q.clip.copy(inMs = cut, id = newId()), startMs = t)) else listOf(it) }) } }
+            s != null && s.loop -> { message = "Đoạn này đang lặp lại. Tắt Lặp lại rồi hãy tách."; return }
+            s != null -> { val d = t - s.startMs
+                if (d < m || s.onceMs - d < m) null else { val cut = s.inMs + (d * s.speed).toLong()
+                    p.copy(sounds = p.sounds.flatMap { if (it.id == s.id) listOf(s.copy(outMs = cut), s.copy(inMs = cut, startMs = t, id = newId())) else listOf(it) }) } }
+            else -> p.split(t)
+        }
+        if (n == null) message = "Đưa vạch phát vào giữa đoạn cần cắt rồi bấm Tách" else { pick(); edit { n } }
     }
 
     fun deleteSelected() {
         overlayId?.let { o -> edit { p -> p.copy(overlays = p.overlays.filter { it.id != o }) }; return }
+        pipId?.let { o -> edit { p -> p.copy(pips = p.pips.filter { it.id != o }) }; return }
+        soundId?.let { o -> edit { p -> p.copy(sounds = p.sounds.filter { it.id != o }) }; return }
         val c = clip ?: return
         if (project!!.clips.size == 1) { message = "Video cần ít nhất một clip"; return }
         edit { p -> p.copy(clips = p.clips.filter { it.id != c.id }) }
@@ -203,27 +233,111 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
 
     fun duplicateSelected() {
         overlay?.let { o -> val c = o.copy(id = newId(), cy = min(.95f, o.cy + .08f)); edit { it.copy(overlays = it.overlays + c) }; overlayId = c.id; return }
+        pip?.let { o -> if (!room(project!!.pips, o.startMs, o.clip.durMs, Project.MAX_PIPS, "video chồng")) return
+            val c = o.copy(clip = o.clip.copy(id = newId()), cx = min(.9f, o.cx + .08f), cy = min(.9f, o.cy + .08f)); pick(pip = c.id); edit { it.copy(pips = it.pips + c) }; pipId = c.id; return }
+        sound?.let { o -> if (!room(project!!.sounds, o.startMs, o.len(project!!.durMs), Project.MAX_SOUNDS, "âm thanh")) return
+            val c = o.copy(id = newId()); pick(sound = c.id); edit { it.copy(sounds = it.sounds + c) }; soundId = c.id; return }
         val c = clip ?: return
         edit { p -> p.copy(clips = p.clips.toMutableList().apply { add(indexOfFirst { it.id == c.id } + 1, c.copy(id = newId(), trans = null)) }) }
     }
 
-    private fun place(o: Overlay) {
-        val p = project ?: return
-        // Kim đang ở sát cuối video thì lùi lại, để phần thêm vào đủ dài và thấy được ngay trên khung xem.
+    /** Còn hàng nào trống ở khoảng này không; hết chỗ thì báo cho người dùng. */
+    private fun room(list: List<Bar>, start: Long, len: Long, max: Int, what: String): Boolean {
+        val total = project?.durMs ?: 0
+        val busy = list.filter { start < it.startMs + it.len(total) && it.startMs < start + len }.map { it.lane }.toSet().size
+        if (busy >= max) message = "Đoạn này đã có đủ $max hàng $what. Hãy dời hoặc xóa bớt một đoạn."
+        return busy < max
+    }
+
+    /** Thời điểm đặt phần thêm mới: tại vạch phát, nhưng lùi lại nếu vạch đang ở sát cuối video. */
+    private fun spot(): Long {
+        val p = project ?: return 0
         val at = preview?.positionMs ?: 0
         val t = if (p.durMs - at < 1500) max(0, p.durMs - 3000) else at
         if (t != at) preview?.seek(t)
+        return t
+    }
+
+    fun addPips(uris: List<Uri>) = work("Thêm video chồng") {
+        for (c in read(uris)) {
+            val t = spot(); val p = project ?: return@work
+            if (!room(p.pips, t, c.durMs, Project.MAX_PIPS, "video chồng")) break
+            // Hình thêm sau lệch dần sang phải và xuống dưới để không che hẳn hình trước
+            val step = p.pips.count { t in it.startMs until it.endMs } * .12f
+            val q = Pip(c, t, (p.pips.maxOfOrNull { it.lane } ?: -1) + 1, cx = .5f + step, cy = .5f + step)
+            // Có sẵn chỗ ở hàng thấp hơn thì dùng luôn, chỉ mở hàng mới khi cần
+            val low = (0 until q.lane).firstOrNull { l -> p.pips.none { it.lane == l && t < it.endMs && it.startMs < t + c.durMs } }
+            pick(pip = q.id); edit { it.copy(pips = it.pips + if (low != null) q.copy(lane = low) else q) }; pipId = q.id
+        }
+    }
+
+    /** Chuyển clip đang chọn từ hàng chính lên thành video chồng, giữ nguyên thời điểm. */
+    fun liftClip() {
+        val p = project ?: return; val c = clip ?: return
+        if (p.clips.size == 1) { message = "Hàng chính cần ít nhất một clip. Hãy thêm clip khác trước."; return }
+        val i = p.clips.indexOf(c); val left = p.durMs - c.durMs
+        val t = min(p.startOf(i), max(0, left - 500))
+        if (!room(p.pips, t, c.durMs, Project.MAX_PIPS, "video chồng")) return
+        pick(pip = c.id)
+        edit { it.copy(clips = it.clips - c, pips = it.pips + Pip(c.copy(trans = null), t, 0)) }
+        pipId = c.id; preview?.seek(t)
+    }
+
+    private fun place(o: Overlay) {
+        val p = project ?: return
+        val t = spot()
         val n = o.copy(startMs = t, endMs = min(p.durMs, t + 3000))
         edit { it.copy(overlays = it.overlays + n) }
-        clipId = null; overlayId = n.id
+        pick(overlay = n.id)
     }
 
     fun addText(s: TextSpec, size: Float = .1f, cy: Float = .5f) = place(Overlay(spec = s, size = size, cy = cy))
-    fun addImage(uri: Uri) = work("Thêm ảnh") { val f = withContext(Dispatchers.IO) { importImage(uri).first }; place(Overlay(image = Uri.fromFile(f).toString(), size = .14f)) }
 
-    fun setMusic(uri: Uri) = work("Thêm nhạc") {
-        val t = withContext(Dispatchers.IO) { val k = Media.keep(ctx, uri, dir()); Track(k.toString(), Media.nameOf(ctx, uri).substringBeforeLast('.'), Probe.audioMs(ctx, k)) }
-        if (t.srcMs <= 0) message = "File này không có âm thanh" else edit { it.copy(music = t) }
+    fun addSound(uri: Uri) = work("Thêm âm thanh") {
+        val (k, ms) = withContext(Dispatchers.IO) { val k = Media.keep(ctx, uri, dir()); k to Probe.audioMs(ctx, k) }
+        if (ms <= 0) { message = "File này không có âm thanh"; return@work }
+        val name = Media.nameOf(ctx, uri).substringBeforeLast('.')
+        val p = project ?: return@work
+        // Bài dài đầu tiên thường là nhạc nền: trải từ đầu tới hết video, nhỏ hơn tiếng clip
+        val s = if (p.sounds.isEmpty() && ms > 20_000) Sound(k.toString(), name, ms, volume = .6f, fade = true, loop = true)
+        else Sound(k.toString(), name, ms, startMs = spot())
+        put(s)
+    }
+
+    private fun put(s: Sound) {
+        val p = project ?: return
+        if (!room(p.sounds, s.startMs, s.len(p.durMs), Project.MAX_SOUNDS, "âm thanh")) return
+        pick(sound = s.id); edit { it.copy(sounds = it.sounds + s) }; soundId = s.id
+    }
+
+    /** Tách tiếng của clip đang chọn xuống một hàng âm thanh, clip gốc thành tắt tiếng. */
+    fun detachAudio() {
+        val p = project ?: return; val c = clip ?: pip?.clip ?: return
+        val start = pip?.startMs ?: p.startOf(p.clips.indexOf(c))
+        val s = Sound(c.uri, "Tiếng của clip", c.srcMs, c.inMs, c.outMs, start, speed = c.speed, volume = if (c.volume > 0) c.volume else 1f)
+        if (!room(p.sounds, start, s.onceMs, Project.MAX_SOUNDS, "âm thanh")) return
+        pick(sound = s.id); edit { it.update(c.id) { x -> x.copy(volume = 0f) }.copy(sounds = it.sounds + s) }; soundId = s.id
+    }
+
+    // --- dạng sóng ---
+
+    val waves = mutableStateMapOf<String, FloatArray>()
+    private val waveLock = Mutex()
+    fun askWave(uri: String) {
+        if (waves.containsKey(uri)) return
+        waves[uri] = FloatArray(0)
+        viewModelScope.launch(Dispatchers.IO) {
+            // Nhường bộ giải mã cho phần xem trước mở xong đã, rồi đọc lần lượt từng file
+            var w: FloatArray? = null
+            for (n in 1..3) {
+                delay(1500L * n)
+                if (project == null) return@launch
+                w = waveLock.withLock { runCatching { Wave.read(ctx, Uri.parse(uri)) }.onFailure { Log.w("Xuong", "wave", it) }.getOrNull() }
+                if (w != null) break
+            }
+            w ?: return@launch
+            withContext(Dispatchers.Main) { if (project != null) waves[uri] = w }
+        }
     }
 
     // --- ảnh nhỏ trên dòng thời gian ---

@@ -107,7 +107,7 @@ class Projects(ctx: Context) {
     }
 
     fun saveVideo(id: String, p: Project) = File(dir(true, id), "project.json").writeSafely { it.write(json.encodeToString(Project.serializer(), p).toByteArray()) }
-    fun loadVideo(id: String): Project = json.decodeFromString(Project.serializer(), File(dir(true, id), "project.json").readText())
+    fun loadVideo(id: String): Project = json.decodeFromString(Project.serializer(), File(dir(true, id), "project.json").readText()).upgraded()
 
     companion object {
         @Volatile private var inst: Projects? = null

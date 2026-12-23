@@ -18,18 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.SilenceMediaSource
 import vn.xuong.app.gl.Egl
 import vn.xuong.app.gl.newTexture
 import vn.xuong.app.gl.deleteTexture
@@ -37,8 +30,7 @@ import vn.xuong.app.gl.uploadTexture
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Phát thử video đang dựng. ExoPlayer giải mã và phát tiếng, [FrameRenderer] vẽ hình ở luồng riêng.
- * Ảnh tĩnh được thay bằng một đoạn im lặng cùng độ dài nên cả dự án là một danh sách phát liền mạch.
+ * Phát thử video đang dựng. Mỗi hàng là một [Deck]; ExoPlayer giải mã và phát tiếng, [FrameRenderer] vẽ hình ở luồng riêng.
  */
 @OptIn(UnstableApi::class)
 class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
@@ -46,26 +38,29 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
     var playing by mutableStateOf(false); private set
 
     private val main = Handler(Looper.getMainLooper())
-    private val player = ExoPlayer.Builder(ctx).setSeekParameters(SeekParameters.EXACT)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-        .setHandleAudioBecomingNoisy(true).build()
-    private val music = ExoPlayer.Builder(ctx).build()
+    private val lead = Deck(ctx, true)
+    private val player = lead.player
+    /** Mỗi hàng video chồng và mỗi hàng âm thanh có một trình phát riêng, chạy theo hàng chính. */
+    private val films = ArrayList<Deck>()
+    private val tapes = ArrayList<Deck>()
+    private val decks get() = films + tapes
     private var project = Project()
-    private var structure: Any? = null
-    private var musicKey: Any? = null
     private val gl = GlSide()
     private var wantSeek: Long? = null
     private var lastSeekAt = 0L
     private var released = false
+    /** Trình phát báo đang chạy sớm hơn lúc tiếng thật sự ra loa, nên hàng phụ đợi vị trí nhích khỏi mốc này. */
+    private var playedFrom = 0L
 
     init {
-        gl.start { s -> main.post { if (!released) player.setVideoSurface(s) } }
+        gl.start(); surface(0, player)
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = applyClip()
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = lead.volume(positionMs)
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && playing) { pause(); positionMs = project.durMs; } }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying && playing && !player.playWhenReady) pause() }
             override fun onPlayerError(e: PlaybackException) {
                 Log.e("Xuong", "preview", e)
+                if (lead.retry(main) { !released }) return
                 pause()
                 val c = project.clips.getOrNull(player.currentMediaItemIndex)
                 onError("Không phát được ${if (c != null) "clip ${project.clips.indexOf(c) + 1}" else "video"}: ${e.errorCodeName}. File gốc có thể đã bị xóa hoặc máy không hỗ trợ định dạng này.")
@@ -77,73 +72,55 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         main.post(tick)
     }
 
+    private fun surface(k: Int, p: ExoPlayer) = gl.open(k) { s -> main.post { if (!released) p.setVideoSurface(s) } }
+
     private fun step() {
-        if (player.playbackState == Player.STATE_READY) positionMs = now()
-        project.music?.let { music.volume = musicGain(it, positionMs) }
+        if (lead.ready) {
+            positionMs = lead.now() ?: positionMs
+            lead.volume(positionMs)
+        }
+        if (player.isPlaying && positionMs > playedFrom && positionMs < project.durMs) decks.forEach { it.follow(positionMs) } else decks.forEach { it.hold() }
         gl.show(project, positionMs, false)
     }
 
-    private fun now(): Long {
-        val i = player.currentMediaItemIndex
-        val c = project.clips.getOrNull(i) ?: return positionMs
-        return project.startOf(i) + (player.currentPosition / c.speed).toLong().coerceIn(0, c.durMs - 1)
-    }
-
-    private fun applyClip() {
-        val c = project.clips.getOrNull(player.currentMediaItemIndex) ?: return
-        if (player.playbackParameters.speed != c.speed) player.playbackParameters = PlaybackParameters(c.speed)
-        player.volume = c.volume.coerceIn(0f, 1f)
+    private fun resize(list: ArrayList<Deck>, n: Int, open: (Int, Deck) -> Unit) {
+        while (list.size > n) list.removeAt(list.size - 1).player.release()
+        while (list.size < n) {
+            val d = Deck(ctx)
+            d.player.addListener(object : Player.Listener {
+                override fun onPlayerError(e: PlaybackException) {
+                    Log.e("Xuong", "deck", e)
+                    if (d.retry(main) { !released && d in decks }) return
+                    onError("Không phát được một đoạn ở hàng phụ: ${e.errorCodeName}. File gốc có thể đã bị xóa, hoặc máy không giải mã nổi từng này video cùng lúc.")
+                }
+            })
+            list += d; open(list.size, d)
+        }
     }
 
     fun setProject(p: Project) {
-        val key = p.clips.map { listOf(it.id, it.uri, it.inMs, it.outMs, it.speed) }
         project = p
-        if (key != structure) {
-            structure = key
-            val keep = playing
-            if (keep) pause()
-            val f = DefaultMediaSourceFactory(ctx)
-            val list: List<MediaSource> = p.clips.map { c ->
-                if (c.image) SilenceMediaSource.Factory().setDurationUs(c.durMs * 1000).createMediaSource()
-                else f.createMediaSource(MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.inMs).setEndPositionMs(c.outMs).build()).build())
-            }
-            if (list.isEmpty()) player.clearMediaItems() else { player.setMediaSources(list); player.prepare(); seek(positionMs.coerceIn(0, p.durMs)) }
-        }
-        val m = p.music
-        val mk = m?.let { listOf(it.uri, it.inMs, it.loop) }
-        if (mk != musicKey) {
-            musicKey = mk
-            if (m == null) music.clearMediaItems() else {
-                music.setMediaItem(MediaItem.Builder().setUri(m.uri).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(m.inMs).build()).build())
-                music.repeatMode = if (m.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                music.prepare()
-            }
-        }
-        applyClip()
+        resize(films, p.pips.maxOfOrNull { it.lane + 1 } ?: 0) { k, d -> surface(k, d.player) }
+        resize(tapes, p.sounds.maxOfOrNull { it.lane + 1 } ?: 0) { _, _ -> }
+        var at = 0L
+        var moved = lead.set(p.clips.map { c -> Seg(at, c.durMs, c.uri, c.inMs, c.outMs, c.speed, if (c.audio) c.volume else 0f, image = c.image).also { at += c.durMs } })
+        // Hàng chỉ có ảnh thì không cần trình phát
+        films.forEachIndexed { i, d -> if (d.set(p.pipSegs(i).takeIf { r -> r.any { it.uri != null && !it.image } }.orEmpty())) moved = true }
+        tapes.forEachIndexed { i, d -> if (d.set(p.soundSegs(i))) moved = true }
+        if (moved) { if (playing) pause(); seek(positionMs) }
+        lead.volume(positionMs); decks.forEach { it.volume(positionMs) }
         gl.show(p, positionMs, true)
-    }
-
-    private fun musicGain(m: Track, ms: Long): Float {
-        if (!m.fade) return m.volume
-        val end = project.durMs - ms
-        return m.volume * minOf(1f, ms / 1000f, end / 1200f).coerceAtLeast(0f)
     }
 
     fun play() {
         if (project.clips.isEmpty()) return
         if (positionMs >= project.durMs - 60) seek(0)
         flushSeek()
-        applyClip()
-        playing = true
+        playing = true; playedFrom = positionMs
         player.play()
-        project.music?.let { m ->
-            val len = m.srcMs - m.inMs
-            if (len > 0 && (m.loop || positionMs < len)) { music.seekTo(positionMs % len); music.volume = musicGain(m, positionMs); music.play() }
-        }
     }
 
-    fun pause() { playing = false; player.pause(); music.pause() }
+    fun pause() { playing = false; player.pause(); decks.forEach { it.player.pause() } }
 
     /** Kéo nhanh thì gộp các lần tua, chỉ giữ vị trí mới nhất. */
     fun seek(ms: Long) {
@@ -161,9 +138,7 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         wantSeek = null
         if (released || project.clips.isEmpty()) return
         lastSeekAt = System.currentTimeMillis()
-        val i = project.indexAt(ms)
-        val c = project.clips[i]
-        player.seekTo(i, ((ms - project.startOf(i)) * c.speed).toLong().coerceIn(0, maxOf(0, c.outMs - c.inMs - 40)))
+        lead.seek(ms); decks.forEach { it.seek(ms) }
     }
 
     val listener = object : TextureView.SurfaceTextureListener {
@@ -176,7 +151,7 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
     fun release() {
         if (released) return
         released = true
-        player.release(); music.release(); gl.stop()
+        player.release(); decks.forEach { it.player.release() }; gl.stop()
     }
 
     private inner class GlSide {
@@ -184,11 +159,16 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         private val h = Handler(thread.looper)
         private lateinit var egl: Egl
         private lateinit var frame: FrameRenderer
-        private lateinit var st: SurfaceTexture
-        private var decoder: Surface? = null
-        private var oes = 0
-        private val matrix = FloatArray(16)
-        private var hasFrame = false
+        /** Đầu vào số 0 là hàng chính, các số sau là hàng video chồng. */
+        private inner class Input {
+            val tex = newTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
+            val st = SurfaceTexture(tex)
+            val matrix = FloatArray(16)
+            var hasFrame = false
+            val surface = Surface(st)
+            init { st.setOnFrameAvailableListener({ s -> if (alive) { s.updateTexImage(); s.getTransformMatrix(matrix); hasFrame = true; request() } }, h) }
+        }
+        private val inputs = HashMap<Int, Input>()
         private var window: EGLSurface? = null
         private var surface: Surface? = null
         private var vw = 1; private var vh = 1
@@ -197,18 +177,16 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         private val queued = AtomicBoolean(false)
         private var alive = false
 
-        fun start(ready: (Surface) -> Unit) = h.post {
+        fun start() = h.post {
             try {
                 egl = Egl(); frame = FrameRenderer(ctx)
-                oes = newTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
-                st = SurfaceTexture(oes)
-                st.setOnFrameAvailableListener({ s -> s.updateTexImage(); s.getTransformMatrix(matrix); hasFrame = true; request() }, h)
-                decoder = Surface(st).also(ready)
                 alive = true
             } catch (e: Throwable) { Log.e("Xuong", "gl", e); main.post { onError("Máy không khởi tạo được đồ họa: ${e.message}") } }
         }
 
-        fun show(p: Project, t: Long, force: Boolean) { h.post { pr = p; ms = t; if (force || p.clips.getOrNull(p.indexAt(t))?.let { it.image || it.fx.isNotEmpty() || p.overlays.isNotEmpty() } == true) request() } }
+        fun open(k: Int, ready: (Surface) -> Unit) = h.post { if (alive) ready(inputs.getOrPut(k) { Input() }.also { it.hasFrame = false }.surface) }
+
+        fun show(p: Project, t: Long, force: Boolean) { h.post { pr = p; ms = t; if (force || p.clips.getOrNull(p.indexAt(t))?.let { it.image || it.fx.isNotEmpty() || p.overlays.isNotEmpty() || p.pips.isNotEmpty() } == true) request() } }
         private fun request() { if (queued.compareAndSet(false, true)) h.post { queued.set(false); draw() } }
 
         fun attach(s: Surface, w: Int, hh: Int) = h.post { if (!alive) return@post; surface = s; vw = w; vh = hh; window = egl.window(s); request() }
@@ -229,13 +207,15 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
                 val src = when {
                     c == null -> null
                     c.image -> image(c.uri)?.let { Source(it, false, FrameRenderer.FLIPPED) }
-                    hasFrame -> Source(oes, true, matrix)
-                    else -> null
+                    else -> inputs[0]?.takeIf { it.hasFrame }?.let { Source(it.tex, true, it.matrix) }
                 }
                 if (src == null) { if (c == null) { GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glClearColor(0f, 0f, 0f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); egl.swap(win) }; return }
                 val (w, hh) = p.outSize(640)
                 val out = target(w, hh)
-                frame.render(p, i, ms - p.startOf(i), src, w, hh) { out.bind() }
+                val over = p.pips.filter { ms >= it.startMs && ms < it.endMs }.mapNotNull { q ->
+                    (if (q.clip.image) image(q.clip.uri)?.let { Source(it, false, FrameRenderer.FLIPPED) } else inputs[q.lane + 1]?.takeIf { it.hasFrame }?.let { Source(it.tex, true, it.matrix) })?.let { q to it }
+                }
+                frame.render(p, i, ms - p.startOf(i), src, w, hh, over) { out.bind() }
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glViewport(0, 0, vw, vh)
                 blit.use(); blit.tex("uTex", 0, out.tex); blit.draw()
                 egl.swap(win)
@@ -248,10 +228,10 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
 
         private fun image(uri: String): Int? = images[uri] ?: run {
             val b = BitmapFactory.decodeFile(Uri.parse(uri).path, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return null
-            if (images.size >= 4) { val k = images.keys.first(); deleteTexture(images.remove(k)!!) }
+            if (images.size >= 8) { val k = images.keys.first(); deleteTexture(images.remove(k)!!) }
             uploadTexture(b).also { images[uri] = it }
         }
 
-        fun stop() { h.post { if (alive) { alive = false; frame.release(); decoder?.release(); st.release(); window?.let { egl.destroy(it) }; egl.release() }; thread.quitSafely() } }
+        fun stop() { h.post { if (alive) { alive = false; frame.release(); inputs.values.forEach { it.surface.release(); it.st.release() }; window?.let { egl.destroy(it) }; egl.release() }; thread.quitSafely() } }
     }
 }

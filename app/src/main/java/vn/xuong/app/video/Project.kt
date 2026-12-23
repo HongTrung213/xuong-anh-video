@@ -6,6 +6,7 @@ import vn.xuong.app.core.Grade
 import vn.xuong.app.core.TextSpec
 import vn.xuong.app.photo.newId
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -70,6 +71,98 @@ data class Overlay(
 @Serializable
 data class Track(val uri: String, val name: String, val srcMs: Long, val inMs: Long = 0, val volume: Float = .6f, val fade: Boolean = true, val loop: Boolean = true)
 
+/** Một đoạn nằm ở hàng phụ của dòng thời gian. Các đoạn cùng hàng không được đè nhau. */
+interface Bar {
+    val id: String
+    val startMs: Long
+    val lane: Int
+    fun len(total: Long): Long
+}
+
+/** Video hoặc ảnh chồng lên video chính. Hàng số lớn hơn nằm trên. */
+@Serializable
+data class Pip(
+    val clip: Clip,
+    override val startMs: Long = 0,
+    override val lane: Int = 0,
+    val cx: Float = .5f,
+    val cy: Float = .5f,
+    /** Cạnh dài của hình so với cạnh ngắn của khung. */
+    val size: Float = .7f,
+    val rot: Float = 0f,
+    val opacity: Float = 1f,
+    /** Bo góc: 0 là vuông, 1 là tròn hẳn. */
+    val round: Float = 0f,
+    /** Màu phông cần xóa, null là giữ nguyên. */
+    val key: Int? = null,
+    val keyAmt: Float = .4f,
+    val anim: Anim = Anim.NONE,
+) : Bar {
+    override val id get() = clip.id
+    override fun len(total: Long) = clip.durMs
+    val endMs get() = startMs + clip.durMs
+
+    /** Tỉ lệ hai cạnh sau khi quay, cạnh dài bằng 1. */
+    val box: Pair<Float, Float> get() {
+        val odd = clip.turns % 2 == 1
+        val a = (if (odd) clip.h else clip.w).toFloat(); val b = (if (odd) clip.w else clip.h).toFloat(); val m = max(1f, max(a, b))
+        return a / m to b / m
+    }
+
+    /** Đặt giữa khung: [cover] thì phủ kín, không thì vừa khít bên trong. */
+    fun fill(w: Int, h: Int, cover: Boolean): Pip {
+        val (a, b) = box; val s = min(w, h).toFloat()
+        return copy(cx = .5f, cy = .5f, rot = 0f, size = if (cover) max(w / a, h / b) / s else min(w / a, h / b) / s)
+    }
+}
+
+/** Một đoạn âm thanh. [loop] nghĩa là lặp lại cho tới hết video. */
+@Serializable
+data class Sound(
+    val uri: String,
+    val name: String,
+    val srcMs: Long,
+    val inMs: Long = 0,
+    val outMs: Long = srcMs,
+    override val startMs: Long = 0,
+    override val lane: Int = 0,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val fade: Boolean = false,
+    val loop: Boolean = false,
+    override val id: String = newId(),
+) : Bar {
+    val onceMs get() = max(1L, ((outMs - inMs) / speed).toLong())
+    override fun len(total: Long) = if (loop) max(200L, total - startMs) else onceMs
+}
+
+/** Đoạn phát liền nhau của một hàng. [uri] null là khoảng trống. */
+data class Seg(
+    val startMs: Long, val durMs: Long, val uri: String? = null, val inMs: Long = 0, val outMs: Long = 0,
+    val speed: Float = 1f, val volume: Float = 1f, val fadeInMs: Long = 0, val fadeOutMs: Long = 0, val image: Boolean = false,
+) {
+    fun gainAt(ms: Long) = volume * fadeAt((ms - startMs) * 1000, fadeInMs * 1000, if (fadeOutMs > 0) (durMs - fadeOutMs) * 1000 else -1, fadeOutMs * 1000)
+}
+
+/**
+ * Xếp lại các đoạn cho khỏi đè nhau và dồn bỏ hàng trống. Đoạn [moved] vừa sửa phải nhường các đoạn khác:
+ * nó giữ thời điểm của mình và sang hàng gần nhất còn chỗ.
+ */
+fun <T : Bar> settle(list: List<T>, total: Long, max: Int, moved: String?, put: (T, Long, Int) -> T): List<T> {
+    val done = ArrayList<T>()
+    for (b in list.sortedBy { it.id == moved }) {
+        val start = b.startMs.coerceIn(0, max(0, total - 200))
+        val used = done.map { it.lane }.distinct()
+        fun free(l: Int) = done.none { it.lane == l && start < it.startMs + it.len(total) && it.startMs < start + b.len(total) }
+        val options = (used + if (used.size < max) listOf(b.lane, (used.maxOrNull() ?: -1) + 1) else emptyList()).distinct().sortedBy { abs(it - b.lane) }
+        val l = options.firstOrNull(::free)
+        done += if (l != null) put(b, start, l) else { val k = options.first(); put(b, done.filter { it.lane == k }.maxOf { it.startMs + it.len(total) }, k) }
+    }
+    val order = done.map { it.lane }.distinct().sorted()
+    val by = done.associateBy { it.id }
+    return list.map { o -> by.getValue(o.id).let { put(it, it.startMs, order.indexOf(it.lane)) } }
+}
+
 /** Biến đổi của lớp phủ tại một thời điểm, theo hiệu ứng động. */
 class AnimState(val alpha: Float = 1f, val scale: Float = 1f, val dx: Float = 0f, val dy: Float = 0f, val rot: Float = 0f)
 
@@ -94,7 +187,11 @@ fun animate(a: Anim, sinceMs: Long, leftMs: Long): AnimState {
 }
 
 @Serializable
-data class Project(val aspect: Aspect = Aspect.ORIGINAL, val clips: List<Clip> = emptyList(), val overlays: List<Overlay> = emptyList(), val music: Track? = null) {
+data class Project(
+    val aspect: Aspect = Aspect.ORIGINAL, val clips: List<Clip> = emptyList(), val overlays: List<Overlay> = emptyList(),
+    /** Chỉ còn để đọc bản nháp của phiên bản 1.0. */
+    val music: Track? = null,
+    val pips: List<Pip> = emptyList(), val sounds: List<Sound> = emptyList()) {
     val durMs get() = clips.sumOf { it.durMs }
 
     fun startOf(i: Int): Long { var s = 0L; for (k in 0 until i) s += clips[k].durMs; return s }
@@ -126,7 +223,53 @@ data class Project(val aspect: Aspect = Aspect.ORIGINAL, val clips: List<Clip> =
         return if (r >= 1) even(short * r) to even(short.toFloat()) else even(short.toFloat()) to even(short / r)
     }
 
-    fun update(id: String, f: (Clip) -> Clip) = copy(clips = clips.map { if (it.id == id) f(it) else it })
+    fun update(id: String, f: (Clip) -> Clip) = copy(clips = clips.map { if (it.id == id) f(it) else it }, pips = pips.map { if (it.id == id) it.copy(clip = f(it.clip)) else it })
+    fun updatePip(id: String, f: (Pip) -> Pip) = copy(pips = pips.map { if (it.id == id) f(it) else it })
+    fun updateSound(id: String, f: (Sound) -> Sound) = copy(sounds = sounds.map { if (it.id == id) f(it) else it })
+
+    fun settled(moved: String? = null) = copy(
+        pips = settle(pips, durMs, MAX_PIPS, moved) { b, s, l -> b.copy(startMs = s, lane = l) },
+        sounds = settle(sounds, durMs, MAX_SOUNDS, moved) { b, s, l -> b.copy(startMs = s, lane = l) },
+    )
+
+    /** Đổi chỗ hai hàng liền nhau. */
+    fun swapPips(lane: Int, by: Int): Project { val o = lane + by; return if (pips.none { it.lane == o }) this else copy(pips = pips.map { if (it.lane == lane) it.copy(lane = o) else if (it.lane == o) it.copy(lane = lane) else it }) }
+
+    /** Bản nháp 1.0 chỉ có một bài nhạc nền: chuyển thành một đoạn âm thanh như mọi đoạn khác. */
+    fun upgraded(): Project = music?.let { m ->
+        copy(music = null, sounds = sounds + Sound(m.uri, m.name, m.srcMs, m.inMs, volume = m.volume, fade = m.fade, loop = m.loop)).settled()
+    } ?: this
+
+    private fun lay(list: List<Seg>): List<Seg> {
+        val out = ArrayList<Seg>(); var at = 0L; val end = durMs
+        for (s in list.sortedBy { it.startMs }) {
+            if (s.startMs > at) out += Seg(at, s.startMs - at)
+            if (s.durMs > 0) { out += s; at = s.startMs + s.durMs }
+        }
+        if (at < end) out += Seg(at, end - at)
+        return out
+    }
+
+    /** Cắt bớt phần thò ra sau khi video chính kết thúc. */
+    private fun cut(start: Long, dur: Long) = min(dur, durMs - start)
+
+    fun pipSegs(lane: Int): List<Seg> = lay(pips.filter { it.lane == lane }.mapNotNull { p ->
+        val c = p.clip; val d = cut(p.startMs, c.durMs)
+        if (d < 1) null else Seg(p.startMs, d, c.uri, c.inMs, c.inMs + min(c.outMs - c.inMs, (d * c.speed).toLong()), c.speed, if (c.audio) c.volume else 0f, image = c.image)
+    })
+
+    fun soundSegs(lane: Int): List<Seg> = lay(sounds.filter { it.lane == lane }.flatMap { s ->
+        val total = cut(s.startMs, s.len(durMs)); val once = s.onceMs
+        val out = ArrayList<Seg>(); var at = 0L
+        while (at < total && once >= 100) {
+            val d = min(once, total - at)
+            val fade = s.fade && total > 2400
+            out += Seg(s.startMs + at, d, s.uri, s.inMs, s.inMs + min(s.outMs - s.inMs, (d * s.speed).toLong()), s.speed, s.volume,
+                if (fade && at == 0L) min(1000, d) else 0, if (fade && at + d >= total) min(1200, d) else 0)
+            at += d
+        }
+        out
+    })
     fun updateOverlay(id: String, f: (Overlay) -> Overlay) = copy(overlays = overlays.map { if (it.id == id) f(it) else it })
 
     fun split(ms: Long): Project? {
@@ -144,5 +287,5 @@ data class Project(val aspect: Aspect = Aspect.ORIGINAL, val clips: List<Clip> =
         return copy(clips = clips.toMutableList().apply { add(j, removeAt(i)) })
     }
 
-    companion object { const val MIN = 100L }
+    companion object { const val MIN = 100L; const val MAX_PIPS = 4; const val MAX_SOUNDS = 6 }
 }

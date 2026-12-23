@@ -90,7 +90,7 @@ class DeviceTest {
             b.copy(outMs = 1200, trans = "circle", transMs = 400),
             Clip(Uri.fromFile(pic).toString(), true, 1200, 512, 512, trans = "fade", transMs = 400, fx = listOf(FxUse("snow", .8f)), fit = Fit.BLACK),
         ), listOf(Overlay(spec = textPresets[2].spec.copy(text = "Xin chào Việt Nam"), size = .09f, cy = .8f, startMs = 300, endMs = 3200, anim = Anim.UP), Overlay(image = Uri.fromFile(pic).toString(), size = .06f, cx = .2f, cy = .15f, rot = 20f, endMs = 3400)),
-            Track(Uri.fromFile(m).toString(), "nhạc", Probe.audioMs(ctx, Uri.fromFile(m))))
+            sounds = listOf(Sound(Uri.fromFile(m).toString(), "nhạc", Probe.audioMs(ctx, Uri.fromFile(m)), volume = .6f, fade = true, loop = true)))
         assertEquals(3400, p.durMs)
         val out = File(dir, "out.mp4")
         val t = System.currentTimeMillis()
@@ -107,5 +107,70 @@ class DeviceTest {
             release()
         }
         assertEquals(p, json.decodeFromString(Project.serializer(), json.encodeToString(Project.serializer(), p)))
+    }
+
+    /** Nhiều hàng: video xoay dọc, ảnh phông xanh bị xóa phông, hai hàng âm thanh vào lệch nhau. */
+    @Test fun exportLayers() = runBlocking {
+        val a = Probe.video(ctx, Uri.fromFile(asset("a.mp4"))); val b = Probe.video(ctx, Uri.fromFile(asset("b.mp4")))
+        val m = asset("m.mp3"); val ms = Probe.audioMs(ctx, Uri.fromFile(m))
+        val green = File(dir, "green.png"); Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).let { g ->
+            Canvas(g).apply { drawColor(0xFF00C040.toInt()); drawRect(70f, 70f, 130f, 130f, android.graphics.Paint().apply { color = 0xFFFFFFFF.toInt() }) }
+            green.outputStream().use { g.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val p = Project(clips = listOf(a.copy(outMs = 2000, volume = 0f)),
+            pips = listOf(Pip(b.copy(inMs = 500, outMs = 1700, speed = 2f), 600, 0, cx = .25f, cy = .5f, size = .9f, round = .3f), Pip(Clip(Uri.fromFile(green).toString(), true, 2000, 200, 200), 0, 1, cx = .75f, cy = .5f, size = .8f, key = 0xFF00C040.toInt())),
+            sounds = listOf(Sound(Uri.fromFile(m).toString(), "1", ms, outMs = minOf(ms, 500), startMs = 1000), Sound(Uri.fromFile(m).toString(), "2", ms, startMs = 1400, lane = 1, speed = 1.5f)))
+        val out = File(dir, "layers.mp4")
+        withContext(Dispatchers.Main) { Exporter.run(ctx, p, Exporter.Options(240, 15), out) { Log.i("XuongTest", "tiến độ $it") } }
+        MediaMetadataRetriever().run {
+            setDataSource(out.path)
+            val f0 = getFrameAtTime(200_000, MediaMetadataRetriever.OPTION_CLOSEST)!!; val f1 = getFrameAtTime(900_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+            dump("layers0.jpg", f0); dump("layers1.jpg", f1)
+            val c = f0.getPixel(f0.width * 3 / 4, f0.height / 2); assertTrue("ô trắng phải còn: ${Integer.toHexString(c)}", (c and 255) > 200 && (c shr 16 and 255) > 200)
+            assertEquals("yes", extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)); release()
+        }
+        assertEquals(p, json.decodeFromString(Project.serializer(), json.encodeToString(Project.serializer(), p)))
+        assertTrue("phải đọc được dạng sóng", Wave.read(ctx, Uri.fromFile(m)).max() > .05f)
+    }
+
+    /** Đi qua đúng các lệnh mà giao diện gọi: mở video, chồng video, thêm nhạc, tách, xóa, hoàn tác, lưu nháp rồi mở lại. */
+    @Test fun editLayers() = runBlocking {
+        val a = Uri.fromFile(asset("a.mp4")); val b = Uri.fromFile(asset("b.mp4")); val m = Uri.fromFile(asset("m.mp3"))
+        suspend fun <T> ui(f: () -> T): T = withContext(Dispatchers.Main) { f() }
+        suspend fun wait(what: String, ok: () -> Boolean) { repeat(300) { if (ui(ok)) return; kotlinx.coroutines.delay(100) }; fail("$what: ${ui { vm.message }}") }
+        ui { vm.create(listOf(a)) }; wait("mở") { vm.project != null && vm.busy == null }
+        ui { vm.addPips(listOf(b)) }; wait("chồng") { vm.project!!.pips.size == 1 && vm.busy == null }
+        ui { vm.addSound(m) }; wait("nhạc") { vm.project!!.sounds.size == 1 && vm.busy == null }
+        ui { vm.preview!!.seek(1000); vm.pick(pip = vm.project!!.pips[0].id); vm.split() }
+        assertEquals(listOf(0L, 1000L), ui { vm.project!!.pips.map { it.startMs } })
+        ui { vm.pick(pip = vm.project!!.pips[1].id); vm.deleteSelected() }; assertEquals(1, ui { vm.project!!.pips.size })
+        ui { vm.undo() }; assertEquals(2, ui { vm.project!!.pips.size })
+        ui { vm.pick(clip = vm.project!!.clips[0].id); vm.detachAudio() }
+        assertEquals(listOf(0, 1), ui { vm.project!!.sounds.map { it.lane } }); assertEquals(0f, ui { vm.project!!.clips[0].volume })
+        assertNull(ui { vm.message })
+        val id = ui { vm.id }; vm.autosave(); val p = ui { vm.project }; ui { vm.close() }
+        assertEquals(p, Projects.get(ctx).loadVideo(id))
+    }
+    private val vm by lazy { VideoVM(ctx.applicationContext as android.app.Application) }
+
+    /** Hàng phụ không được chạy khi hàng chính còn đang nạp. Độ lệch lúc chạy thử ở LogicTest vì máy ảo quá chậm để đo. */
+    @Test fun rowsWaitForMain() = runBlocking {
+        val a = Uri.fromFile(asset("a.mp4")).toString(); val b = Uri.fromFile(asset("b.mp4")).toString(); val m = Uri.fromFile(asset("m.mp3")).toString()
+        val p = withContext(Dispatchers.Main) { Preview(ctx) { Log.e("Xuong", it) } }
+        val project = Project(clips = listOf(Clip(a, false, 4000, 640, 360, true)), pips = listOf(Pip(Clip(b, false, 3000, 640, 360))), sounds = listOf(Sound(m, "m", 2000)))
+        val decks = Preview::class.java.getDeclaredMethod("getDecks").apply { isAccessible = true }
+        var ahead = 0L; var moved = 0
+        withContext(Dispatchers.Main) { p.setProject(project); p.play() }
+        for (n in 1..250) {
+            kotlinx.coroutines.delay(100)
+            withContext(Dispatchers.Main) {
+                val at = (decks.invoke(p) as List<*>).map { (it as Deck).now() ?: 0 }
+                if (p.positionMs == 0L) ahead = maxOf(ahead, at.max()); moved = at.count { it > 100 }
+                if (n % 10 == 0) Log.i("PROBE", "chinh=${p.positionMs} phu=$at")
+            }
+            if (p.positionMs > 1200 && moved == 2) break
+        }
+        withContext(Dispatchers.Main) { p.release() }
+        assertTrue("hàng phụ chạy trước $ahead ms", ahead < 50)
+        assertEquals("số hàng phụ đã chạy", 2, moved)
     }
 }
