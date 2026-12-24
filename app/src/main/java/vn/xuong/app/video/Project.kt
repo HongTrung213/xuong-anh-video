@@ -3,6 +3,7 @@ package vn.xuong.app.video
 import kotlinx.serialization.Serializable
 import vn.xuong.app.core.FxUse
 import vn.xuong.app.core.Grade
+import vn.xuong.app.core.Route
 import vn.xuong.app.core.TextSpec
 import vn.xuong.app.photo.newId
 import kotlin.math.PI
@@ -65,6 +66,8 @@ data class Overlay(
     val startMs: Long = 0,
     val endMs: Long = 3000,
     val anim: Anim = Anim.NONE,
+    /** Nét mà cả khối di chuyển theo, bắt đầu từ vị trí đang đặt. */
+    val route: Route? = null,
     val id: String = newId(),
 )
 
@@ -97,6 +100,7 @@ data class Pip(
     val key: Int? = null,
     val keyAmt: Float = .4f,
     val anim: Anim = Anim.NONE,
+    val route: Route? = null,
 ) : Bar {
     override val id get() = clip.id
     override fun len(total: Long) = clip.durMs
@@ -162,6 +166,9 @@ fun <T : Bar> settle(list: List<T>, total: Long, max: Int, moved: String?, put: 
     val by = done.associateBy { it.id }
     return list.map { o -> by.getValue(o.id).let { put(it, it.startMs, order.indexOf(it.lane)) } }
 }
+
+/** Độ lệch do di chuyển theo nét tại [now]: x, y theo cạnh ngắn của khung và góc xoay. */
+fun Route?.shift(now: Long, start: Long, end: Long) = this?.at((now - start).coerceIn(0, max(1, end - start)), end - start) ?: Triple(0f, 0f, 0f)
 
 /** Biến đổi của lớp phủ tại một thời điểm, theo hiệu ứng động. */
 class AnimState(val alpha: Float = 1f, val scale: Float = 1f, val dx: Float = 0f, val dy: Float = 0f, val rot: Float = 0f)

@@ -11,6 +11,8 @@ Tải file [tai-ve/Xuong.apk](tai-ve/Xuong.apk) (bấm vào file rồi chọn n�
 - Nhiều lớp như phần mềm chuyên nghiệp: thứ tự, độ trong, 14 kiểu hòa trộn, ẩn, khóa
 - 59 hiệu ứng, 36 bộ lọc màu, 14 thanh chỉnh màu; mọi chỉnh sửa đều đổi lại được
 - Chữ tiếng Việt với 13 phông và 14 kiểu có sẵn, biểu tượng, hình khối
+- Chữ uốn theo nét tự vẽ hoặc nét mẫu
+- Ghép 2 đến 9 ảnh vào một khung
 - Cắt, quay, xoay thẳng, lật
 - Tự tách người khỏi nền, làm mờ nền, đũa thần, tẩy và khôi phục
 - Xóa vật thể thừa, cọ vẽ
@@ -24,6 +26,9 @@ Tải file [tai-ve/Xuong.apk](tai-ve/Xuong.apk) (bấm vào file rồi chọn n�
 - Tốc độ 0,25 đến 4 lần, âm lượng từng clip
 - 18 kiểu chuyển cảnh, dùng chung toàn bộ hiệu ứng và bộ lọc với phần ảnh
 - Chữ, phụ đề, nhãn dán, ảnh dán, có hiệu ứng động
+- Chữ chạy theo nét tự vẽ hoặc nét mẫu; hiện, lượn sóng, nảy, rơi từng chữ
+- Chữ, nhãn dán, ảnh và video chồng di chuyển theo đường tự vẽ
+- Thu âm giọng đọc ngay trên timeline (app chỉ xin quyền micro khi bấm Thu âm), dừng hình tại một khung
 - Nhạc, giọng nói, tiếng tách ra từ video; có dạng sóng, lặp lại, to nhỏ dần đầu cuối
 - Khung 9:16, 16:9, 1:1, 4:5, 3:4, 21:9
 - Xuất MP4 từ 720p tới 4K, 24 đến 60 hình/giây

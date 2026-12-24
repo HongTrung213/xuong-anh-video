@@ -5,7 +5,10 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.opengl.GLES20.*
 import android.opengl.Matrix
+import vn.xuong.app.core.Flow
 import vn.xuong.app.core.SpecDraw
+import vn.xuong.app.core.TextSpec
+import vn.xuong.app.core.arrange
 import vn.xuong.app.gl.*
 import kotlin.math.abs
 import kotlin.math.max
@@ -121,6 +124,7 @@ class FrameRenderer(private val ctx: Context) {
     private fun drawPip(q: Pip, src: Source, now: Long, w: Int, h: Int) {
         val short = min(w, h).toFloat(); val c = q.clip
         val a = animate(q.anim, now - q.startMs, q.endMs - now)
+        val (mx, my, mr) = q.route.shift(now, q.startMs, q.endMs)
         val (bw, bh) = q.box
         val pw = bw * q.size * short; val ph = bh * q.size * short
         val k = min(1f, 2.5f * short / max(pw, ph))
@@ -160,8 +164,8 @@ class FrameRenderer(private val ctx: Context) {
         Matrix.setIdentityM(m, 0)
         Matrix.translateM(m, 0, .5f, .5f, 0f)
         Matrix.scaleM(m, 0, 1 / tw, 1 / th, 1f)
-        Matrix.rotateM(m, 0, q.rot + a.rot, 0f, 0f, 1f)
-        Matrix.translateM(m, 0, -(q.cx + a.dx) * w, -(1 - q.cy - a.dy) * h, 0f)
+        Matrix.rotateM(m, 0, q.rot + a.rot + mr, 0f, 0f, 1f)
+        Matrix.translateM(m, 0, -((q.cx + a.dx) * w + mx * short), -((1 - q.cy - a.dy) * h - my * short), 0f)
         Matrix.scaleM(m, 0, w.toFloat(), h.toFloat(), 1f)
         val o = styler.program("pip-put") {
             """precision highp float; varying vec2 vUv; uniform sampler2D uTex; uniform mat4 uInv; uniform float uAlpha, uRound; uniform vec2 uSize;
@@ -188,35 +192,86 @@ class FrameRenderer(private val ctx: Context) {
         }
         for (o in pr.overlays) {
             if (now < o.startMs || now >= o.endMs) continue
-            val t = texture(o, short) ?: continue
             val a = animate(o.anim, now - o.startMs, o.endMs - now)
+            val (mx, my, mr) = o.route.shift(now, o.startMs, o.endMs)
+            val spec = o.spec
+            val t = (if (spec != null && spec.alive) under(spec, o.size * short) else texture(o, short))
+            if (t != null) {
             val tw = t.w * o.size * short * a.scale; val th = t.h * o.size * short * a.scale
             val m = FloatArray(16)
             Matrix.setIdentityM(m, 0)
             Matrix.translateM(m, 0, .5f, .5f, 0f)
             Matrix.scaleM(m, 0, 1 / tw, -1 / th, 1f)
-            Matrix.rotateM(m, 0, o.rot + a.rot, 0f, 0f, 1f)
-            Matrix.translateM(m, 0, -(o.cx + a.dx) * w, -(1 - o.cy - a.dy) * h, 0f)
+            Matrix.rotateM(m, 0, o.rot + a.rot + mr, 0f, 0f, 1f)
+            Matrix.translateM(m, 0, -((o.cx + a.dx) * w + mx * short), -((1 - o.cy - a.dy) * h - my * short), 0f)
             Matrix.scaleM(m, 0, w.toFloat(), h.toFloat(), 1f)
             glEnable(GL_BLEND)
             glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE)
             p.use(); p.tex("uTex", 0, t.id); p.m4("uInv", m); p.f("uAlpha", o.opacity * a.alpha); p.draw()
             glDisable(GL_BLEND)
+            }
+            if (spec != null && spec.alive) letters(spec, now - o.startMs, o.size * short * a.scale, (o.cx + a.dx) * w + mx * short, (o.cy + a.dy) * h + my * short, o.rot + a.rot + mr, o.opacity * a.alpha, w, h)
         }
         if (overlays.size > 12) overlays.entries.removeAll { (_, v) -> (tick - v.used > 200).also { if (it) deleteTexture(v.id) } }
     }
+
+    private class Sheet(val tex: Int, val atlas: SpecDraw.Atlas, val w: Float, val h: Float, var used: Long)
+    private val sheets = HashMap<Any, Sheet>()
+
+    private fun step(px: Float) = 1.3f.pow(kotlin.math.ceil(kotlin.math.ln(px.coerceIn(12f, 500f)) / kotlin.math.ln(1.3f)))
+
+    private fun under(s: TextSpec, px: Float): Tex? {
+        if (s.box == null && (s.rail == null || s.path == null)) return null
+        val e = step(px); val key = Triple("under", s.copy(flow = Flow.STILL, lap = 3f), e.roundToInt())
+        overlays[key]?.let { it.used = tick; return it }
+        val b = specs.under(s, e, 2048) ?: return null
+        val (w, h) = specs.measure(s)
+        return Tex(uploadTexture(b), w, h, tick).also { overlays[key] = it }
+    }
+
+    /** Ghép từng chữ cái từ bảng chữ, mỗi chữ một vị trí và góc xoay riêng. [px] là cỡ chữ, [cx] [cy] là tâm theo pixel từ góc trên trái. */
+    private fun letters(s: TextSpec, ms: Long, px: Float, cx: Float, cy: Float, rot: Float, alpha: Float, w: Int, h: Int) {
+        val block = specs.block(s)
+        val e = step(px); val key = s.plain to e.roundToInt()
+        val sheet = sheets.getOrPut(key) { val a = specs.atlas(s, e, block); Sheet(uploadTexture(a.bmp), a, a.bmp.width.toFloat(), a.bmp.height.toFloat(), tick).also { a.bmp.recycle() } }
+        sheet.used = tick
+        val at = arrange(s, block, ms); val t = sheet.atlas; val n = t.index.size
+        val v = FloatArray(block.text.size * t.passes * 30); var o = 0
+        val cr = kotlin.math.cos(rot * RAD); val sr = kotlin.math.sin(rot * RAD)
+        for (pass in 0 until t.passes) block.text.forEachIndexed { i, g ->
+            val c = t.index[g] ?: return@forEachIndexed
+            val a = at[i * 5 + 4]; if (a <= 0f) return@forEachIndexed
+            val r = t.cells[pass * n + c]; val k = at[i * 5 + 3] / t.em
+            val cg = kotlin.math.cos(at[i * 5 + 2] * RAD) * k; val sg = kotlin.math.sin(at[i * 5 + 2] * RAD) * k
+            fun corner(right: Boolean, low: Boolean) {
+                val x0 = if (right) r.width() / 2 else -r.width() / 2; val y0 = if (low) r.height() - t.base else -t.base
+                val x = (at[i * 5] + x0 * cg - y0 * sg) * px; val y = (at[i * 5 + 1] + x0 * sg + y0 * cg) * px
+                v[o++] = (cx + x * cr - y * sr) / w * 2 - 1; v[o++] = 1 - (cy + x * sr + y * cr) / h * 2
+                v[o++] = (if (right) r.right else r.left) / sheet.w; v[o++] = (if (low) r.bottom else r.top) / sheet.h; v[o++] = a * alpha
+            }
+            corner(false, false); corner(true, false); corner(false, true); corner(true, false); corner(true, true); corner(false, true)
+        }
+        if (o == 0) return
+        val p = letterProgram ?: Program("attribute vec2 aPos, aUv; attribute float aAlpha; varying vec2 vUv; varying float vA; void main() { vUv = aUv; vA = aAlpha; gl_Position = vec4(aPos, 0.0, 1.0); }",
+            "precision highp float; varying vec2 vUv; varying float vA; uniform sampler2D uTex; void main() { gl_FragColor = texture2D(uTex, vUv) * vA; }").also { letterProgram = it }
+        glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE)
+        p.use(); p.tex("uTex", 0, sheet.tex); p.drawMesh(v, o / 5)
+        glDisable(GL_BLEND)
+        if (sheets.size > 6) sheets.entries.removeAll { (_, x) -> (tick - x.used > 200).also { if (it) deleteTexture(x.tex) } }
+    }
+    private var letterProgram: Program? = null
 
     /** Kích thước trong [Tex] tính theo bội số của cỡ chữ. */
     private fun texture(o: Overlay, short: Float): Tex? {
         val spec = o.spec
         val key: Any
         if (spec != null) {
-            val step = 1.3f.pow(kotlin.math.ceil(kotlin.math.ln((o.size * short).coerceIn(12f, 500f)) / kotlin.math.ln(1.3f)))
+            val step = step(o.size * short)
             key = spec to step.roundToInt()
             overlays[key]?.let { it.used = tick; return it }
             val b = specs.render(spec, step, 2048)
-            val u = specs.render(spec, 60f, 4096)
-            return Tex(uploadTexture(b), u.width / 60f, u.height / 60f, tick).also { overlays[key] = it }
+            val (uw, uh) = specs.measure(spec)
+            return Tex(uploadTexture(b), uw, uh, tick).also { overlays[key] = it }
         }
         key = o.image ?: return null
         overlays[key]?.let { it.used = tick; return it }
@@ -232,14 +287,16 @@ class FrameRenderer(private val ctx: Context) {
         listOf(base, mixed, tinyA, tinyB, last, stage, layer).forEach { it?.release() }
         base = null; mixed = null; tinyA = null; tinyB = null; last = null; stage = null; layer = null
         overlays.values.forEach { deleteTexture(it.id) }; overlays.clear()
+        sheets.values.forEach { deleteTexture(it.tex) }; sheets.clear(); letterProgram?.release(); letterProgram = null
     }
 
     companion object {
+        private const val RAD = (Math.PI / 180).toFloat()
         val UPRIGHT = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
         /** Dành cho ảnh tải bằng [uploadTexture], hàng đầu nằm ở v = 0. */
         val FLIPPED = FloatArray(16).also { Matrix.setIdentityM(it, 0); Matrix.translateM(it, 0, 0f, 1f, 0f); Matrix.scaleM(it, 0, 1f, -1f, 1f) }
         fun overlayBox(ctx: Context, o: Overlay): Pair<Float, Float> {
-            o.spec?.let { val b = SpecDraw.get(ctx).render(it, 60f); return b.width / 60f to b.height / 60f }
+            o.spec?.let { return SpecDraw.get(ctx).measure(it) }
             val op = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(o.image?.let { Uri.parse(it).path }, op)
             val k = 4f / max(1, max(abs(op.outWidth), abs(op.outHeight)))

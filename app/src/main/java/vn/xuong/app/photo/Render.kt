@@ -50,7 +50,7 @@ class DocRender(ctx: Context) {
     fun natural(l: Layer): PointF {
         l.pix?.let { return PointF(it.bmp.width.toFloat(), it.bmp.height.toFloat()) }
         val s = l.spec ?: return PointF(1f, 1f)
-        val u = synchronized(sizes) { sizes[s] } ?: specs.render(s, 100f).let { b -> PointF(b.width / 100f, b.height / 100f) }.also { synchronized(sizes) { sizes.put(s, it) } }
+        val u = synchronized(sizes) { sizes[s] } ?: specs.measure(s).let { PointF(it.first, it.second) }.also { synchronized(sizes) { sizes.put(s, it) } }
         return PointF(u.x * l.em, u.y * l.em)
     }
 

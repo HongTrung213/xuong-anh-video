@@ -106,6 +106,19 @@ class Program(vs: String, fs: String) {
         glActiveTexture(GL_TEXTURE0)
     }
 
+    /** Vẽ các tam giác; mỗi đỉnh gồm x, y, u, v, độ hiện. */
+    fun drawMesh(v: FloatArray, vertices: Int) {
+        val b = ByteBuffer.allocateDirect(vertices * 20).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(v, 0, vertices * 5) }
+        val uv = glGetAttribLocation(id, "aUv"); val al = glGetAttribLocation(id, "aAlpha")
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        for ((at, size, from) in listOf(Triple(pos, 2, 0), Triple(uv, 2, 2), Triple(al, 1, 4))) {
+            b.position(from); glEnableVertexAttribArray(at); glVertexAttribPointer(at, size, GL_FLOAT, false, 20, b)
+        }
+        glDrawArrays(GL_TRIANGLES, 0, vertices)
+        for (at in listOf(pos, uv, al)) glDisableVertexAttribArray(at)
+        glActiveTexture(GL_TEXTURE0)
+    }
+
     fun release() = glDeleteProgram(id)
 }
 

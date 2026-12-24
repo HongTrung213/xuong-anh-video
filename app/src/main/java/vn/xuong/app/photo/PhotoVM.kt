@@ -97,11 +97,31 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
         begin(newId(), Doc(b.width, b.height, 0, listOf(Layer("Ảnh gốc", Place(b.width / 2f, b.height / 2f), Pix(b), locked = true))))
     } }
 
+    /** Ghép nhiều ảnh thành một khung. Mỗi ảnh vẫn là một lớp riêng nên sửa tiếp được. */
+    fun collage(uris: List<Uri>, cells: List<Cell>, w: Int, h: Int, gap: Float, color: Int) { close(); work("Ghép ảnh") {
+        val d = withContext(Dispatchers.IO) { Collage.build(uris.map { Media.load(ctx, it, 1600) }, cells, w, h, gap, color) }
+        begin(newId(), d); selected = null
+    } }
+
+    /** Đang chờ người dùng vẽ nét cho chữ nằm theo. */
+    var draw by mutableStateOf(false)
+    var openPath = false
+
+    /** Nhận nét vừa vẽ, tọa độ theo pixel của khung ảnh. */
+    fun finishDraw(raw: List<Float>) {
+        val d = doc ?: return
+        val p = Sketch.clean(raw, min(d.w, d.h) * .12f)
+        if (p == null) { message = "Nét hơi ngắn. Hãy kéo một nét dài hơn trên ảnh."; return }
+        draw = false
+        val (cx, cy, _) = Sketch.center(p)
+        editLayer { l -> l.copy(at = l.at.copy(cx = cx, cy = cy, rot = 0f, flipX = false, flipY = false), spec = l.spec?.copy(path = Sketch.center(p, 1 / (l.em * l.at.scale)).third)) }
+    }
+
     fun blank(w: Int, h: Int, color: Int) { close(); begin(newId(), Doc(w, h, color)); selected = null }
 
     fun openDraft(draftId: String) { close(); work("Mở bản nháp") { val d = withContext(Dispatchers.IO) { store.loadPhoto(draftId) }; begin(draftId, d) } }
 
-    fun close() { doc = null; preview = null; draft = null; live = null; undo = emptyList(); redo = emptyList(); selected = null; saved = null }
+    fun close() { draw = false; doc = null; preview = null; draft = null; live = null; undo = emptyList(); redo = emptyList(); selected = null; saved = null }
 
     /** Tự lưu khi rời màn hình. Các lần lưu nối đuôi nhau, không ghi chồng. */
     suspend fun autosave() {

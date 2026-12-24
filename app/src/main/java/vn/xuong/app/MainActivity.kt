@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vn.xuong.app.core.Draft
 import vn.xuong.app.core.Projects
+import vn.xuong.app.photo.Collage
 import vn.xuong.app.photo.PhotoVM
 import vn.xuong.app.ui.*
 import vn.xuong.app.video.VideoVM
@@ -43,10 +44,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(page, round) { if (page == Page.HOME) drafts = withContext(Dispatchers.IO) { store.list() } }
                 val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { if (it.isNotEmpty()) { page = Page.VIDEO; video.create(it) } }
                 val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) { page = Page.PHOTO; photo.openPhoto(it) } }
+                var pics by remember { mutableStateOf(emptyList<Uri>()) }
+                val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Collage.MAX)) { if (it.size == 1) { page = Page.PHOTO; photo.openPhoto(it[0]) } else pics = it }
+                if (pics.isNotEmpty()) CollageSheet(pics, { pics = emptyList() }) { cells, w, h, gap, c -> val u = pics; pics = emptyList(); page = Page.PHOTO; photo.collage(u, cells, w, h, gap, c) }
                 when (page) {
                     Page.HOME -> Home(drafts,
                         { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        { pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         { w, h, c -> page = Page.PHOTO; photo.blank(w, h, c) },
                         { d -> if (d.video) { page = Page.VIDEO; video.openDraft(d.id) } else { page = Page.PHOTO; photo.openDraft(d.id) } },
                         { d -> lifecycleScope.launch { withContext(Dispatchers.IO) { store.delete(d) }; round++ } })
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        video.stopVoice()
         if (video.exporting == null) video.preview?.pause()
         lifecycleScope.launch(NonCancellable) { photo.autosave(); video.autosave() }
     }

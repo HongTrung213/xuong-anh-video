@@ -109,23 +109,32 @@ fun FxPanel(ctx: Context, fx: List<FxUse>, src: Bitmap?, srcKey: String, set: (S
     }
 }
 
-private enum class TextTab(val label: String) { TYPE("Nội dung"), STYLE("Kiểu có sẵn"), FONT("Phông"), COLOR("Màu"), STROKE("Viền"), SHADOW("Bóng"), BOX("Nền"), SPACE("Căn chỉnh") }
+private enum class TextTab(val label: String) { TYPE("Nội dung"), PATH("Theo nét"), LETTERS("Từng chữ"), STYLE("Kiểu có sẵn"), FONT("Phông"), COLOR("Màu"), STROKE("Viền"), SHADOW("Bóng"), BOX("Nền"), SPACE("Căn chỉnh") }
+
+/** Những gì bảng chữ cần từ màn hình đang mở để làm chữ theo nét. [wide] là bề rộng khung tính theo cỡ chữ. */
+class PathKit(val drawing: Boolean, val wide: Float, val size: Float, val draw: (TextSpec) -> Unit, val resize: (Float) -> Unit, val replay: (() -> Unit)? = null)
 
 @Composable
-fun TextPanel(spec: TextSpec, extra: List<Pair<String, @Composable () -> Unit>> = emptyList(), set: (String, TextSpec) -> Unit) {
+fun TextPanel(spec: TextSpec, kit: PathKit, extra: List<Pair<String, @Composable () -> Unit>> = emptyList(), start: String? = null, set: (String, TextSpec) -> Unit) {
     val shape = spec.shape != null
-    val tabs = TextTab.entries.filter { !shape || it in setOf(TextTab.COLOR, TextTab.STROKE, TextTab.SHADOW) }.map { it.label } + extra.map { it.first }
-    var tab by remember(shape) { mutableStateOf(tabs[0]) }
+    val tabs = TextTab.entries.filter { !shape || it in setOf(TextTab.COLOR, TextTab.STROKE, TextTab.SHADOW) }.filter { it != TextTab.LETTERS || kit.replay != null }.map { it.label }.toMutableList().apply {
+        // Di chuyển đứng cạnh hai thẻ chuyển động kia cho dễ thấy, phần còn lại nối vào cuối
+        val (near, far) = extra.map { it.first }.partition { it == "Di chuyển" }
+        addAll(indexOf(TextTab.LETTERS.label).coerceAtLeast(0) + if (shape) 0 else 1, near); addAll(far)
+    }
+    var tab by remember(shape) { mutableStateOf(start?.takeIf { it in tabs } ?: tabs[0]) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Chips(tabs, { it }, { it == tab }) { tab = it }
         Column(Modifier.fillMaxWidth().heightIn(min = 118.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             when (tab) {
+                "Theo nét" -> PathTab(spec, kit, set)
+                "Từng chữ" -> LettersTab(spec, kit, set)
                 "Nội dung" -> BasicTextField(spec.text, { set("text", spec.copy(text = it.take(400))) },
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Raised, RoundedCornerShape(12.dp)).padding(14.dp).heightIn(min = 44.dp, max = 90.dp).verticalScroll(rememberScrollState()),
                     textStyle = TextStyle(color = Paper, fontSize = 17.sp, fontFamily = BeViet), cursorBrush = SolidColor(Amber),
                     decorationBox = { f -> if (spec.text.isEmpty()) Text("Nhập chữ ở đây", color = Dim, fontSize = 17.sp); f() })
                 "Kiểu có sẵn" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-                    items(textPresets) { p -> SpecTile(p.spec.copy(text = "Chữ"), p.name) { set("", p.spec.copy(text = spec.text, align = spec.align)) } }
+                    items(textPresets) { p -> SpecTile(p.spec.copy(text = "Chữ"), p.name) { set("", p.spec.copy(text = spec.text, align = spec.align, path = spec.path, flow = spec.flow, lap = spec.lap, even = spec.even, lift = spec.lift, rail = spec.rail)) } }
                 }
                 "Phông" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
                     items(fontNames.entries.toList()) { (id, n) -> SpecTile(TextSpec("Việt", font = id, color = if (spec.font == id) 0xFFFFB547.toInt() else -1), n) { set("", spec.copy(font = id)) } }
@@ -141,6 +150,60 @@ fun TextPanel(spec: TextSpec, extra: List<Pair<String, @Composable () -> Unit>> 
                 else -> extra.find { it.first == tab }?.second?.invoke()
             }
         }
+    }
+}
+
+@Composable
+private fun PathTab(spec: TextSpec, kit: PathKit, set: (String, TextSpec) -> Unit) {
+    val has = spec.path != null
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        item { Chip(if (has) "Vẽ lại" else "Vẽ nét", kit.drawing || !has) { kit.draw(spec) } }
+        if (has) item { Chip("Bỏ nét", false) { set("", spec.copy(path = null, rail = null, flow = if (spec.flow.onPath) Flow.STILL else spec.flow)) } }
+        items(Sketch.presets) { n -> Chip(n, false) {
+            // Rộng vừa đủ cho chữ, nhưng luôn nằm gọn trong khung
+            val w = minOf(max(spec.text.length * .6f, 5f), kit.wide * .82f) * if (n == "Chữ S") .8f else 1f
+            set("", spec.copy(path = Sketch.preset(n, w), flow = if (kit.replay != null && spec.flow == Flow.STILL) Flow.RUN else spec.flow, lap = if (spec.flow == Flow.STILL) Flow.RUN.lap else spec.lap)); kit.replay?.invoke()
+        } }
+    }
+    if (kit.drawing) Text("Đặt ngón tay lên khung hình và kéo một nét bất kỳ. Nhấc tay là xong.", color = Amber, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+    else if (!has) Text("Vẽ một nét trên khung hình, chữ sẽ uốn theo đúng nét đó.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+    if (has) Column(Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Dàn đều", spec.even) { set("", spec.copy(even = !spec.even)) }
+            Chip("Lật chữ", false) { set("", spec.copy(path = spec.path?.let { Sketch.reverse(it) })) }
+        }
+        val from = remember { kit.size }
+        Slide("Cỡ chữ", kit.size, .02f.. .4f, from) { v -> kit.resize(v) }
+        Slide("Cách nét", spec.lift, -1.2f..1.2f, .1f) { set("lift", spec.copy(lift = it)) }
+        Label("Hiện nét"); Swatches(spec.rail, true) { set("rail", spec.copy(rail = it)) }
+    }
+}
+
+@Composable
+private fun LettersTab(spec: TextSpec, kit: PathKit, set: (String, TextSpec) -> Unit) {
+    Chips(Flow.entries, { it.label }, { it == spec.flow }) { f ->
+        val n = spec.copy(flow = f, lap = f.lap)
+        set("", n)
+        if (f.onPath && spec.path == null) kit.draw(n) else kit.replay?.invoke()
+    }
+    if (kit.drawing) Text("Kéo một nét trên khung hình để chữ chạy theo.", color = Amber, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+    if (spec.flow != Flow.STILL) Slide("Số giây mỗi lượt", spec.lap, .3f..15f, spec.flow.lap, { "%.1f".format(it) }) { set("lap", spec.copy(lap = (it * 10).roundToInt() / 10f)) }
+}
+
+/** Bảng cho cả khối di chuyển theo nét vẽ. */
+@Composable
+fun RouteTab(route: Route?, drawing: Boolean, draw: () -> Unit, replay: () -> Unit, set: (String, Route?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            item { Chip(if (route != null) "Vẽ lại đường đi" else "Vẽ đường đi", drawing || route == null, onClick = draw) }
+            if (route != null) {
+                item { Chip("Tự xoay theo hướng đi", route.turn) { set("", route.copy(turn = !route.turn)); replay() } }
+                item { Chip("Đi ngược lại", false) { set("", route.copy(pts = Sketch.reverse(route.pts))); replay() } }
+                item { Chip("Bỏ đường đi", false) { set("", null) } }
+            }
+        }
+        if (drawing) Text("Kéo một nét trên khung hình. Cả khối sẽ đi theo nét đó.", color = Amber, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        if (route != null) Slide("Số giây mỗi lượt", route.lap, 0f..15f, 0f, { if (it < .3f) "vừa hết đoạn" else "%.1f".format(it) }) { v -> set("rlap", route.copy(lap = if (v < .3f) 0f else (v * 10).roundToInt() / 10f)) }
     }
 }
 

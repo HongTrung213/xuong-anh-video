@@ -38,7 +38,7 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
     var playing by mutableStateOf(false); private set
 
     private val main = Handler(Looper.getMainLooper())
-    private val lead = Deck(ctx, true)
+    private val lead = Deck(ctx, true) { muted }
     private val player = lead.player
     /** Mỗi hàng video chồng và mỗi hàng âm thanh có một trình phát riêng, chạy theo hàng chính. */
     private val films = ArrayList<Deck>()
@@ -49,6 +49,8 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
     private var wantSeek: Long? = null
     private var lastSeekAt = 0L
     private var released = false
+    var muted = false
+        set(v) { field = v; lead.volume(positionMs); decks.forEach { it.volume(positionMs) } }
     /** Trình phát báo đang chạy sớm hơn lúc tiếng thật sự ra loa, nên hàng phụ đợi vị trí nhích khỏi mốc này. */
     private var playedFrom = 0L
 
@@ -86,7 +88,7 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
     private fun resize(list: ArrayList<Deck>, n: Int, sight: Boolean, open: (Int, Deck) -> Unit) {
         while (list.size > n) list.removeAt(list.size - 1).player.release()
         while (list.size < n) {
-            val d = Deck(ctx, sight = sight)
+            val d = Deck(ctx, sight = sight) { muted }
             d.player.addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     Log.e("Xuong", "deck", e)
@@ -171,6 +173,8 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         private val inputs = HashMap<Int, Input>()
         private var window: EGLSurface? = null
         private var surface: Surface? = null
+        /** Khung xem vừa đổi cỡ: phải mở lại cửa sổ vẽ, nếu không khung đầu tiên vẫn vẽ lên vùng nhớ cỡ cũ. */
+        private var stale = false
         private var vw = 1; private var vh = 1
         private var pr = Project(); private var ms = 0L
         private val images = LinkedHashMap<String, Int>()
@@ -186,11 +190,11 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
 
         fun open(k: Int, ready: (Surface) -> Unit) = h.post { if (alive) ready(inputs.getOrPut(k) { Input() }.also { it.hasFrame = false }.surface) }
 
-        fun show(p: Project, t: Long, force: Boolean) { h.post { pr = p; ms = t; if (force || p.clips.getOrNull(p.indexAt(t))?.let { it.image || it.fx.isNotEmpty() || p.overlays.isNotEmpty() || p.pips.isNotEmpty() } == true) request() } }
+        fun show(p: Project, t: Long, force: Boolean) { h.post { pr = p; ms = t.coerceIn(0, (p.durMs - 1).coerceAtLeast(0)); if (force || p.clips.getOrNull(p.indexAt(t))?.let { it.image || it.fx.isNotEmpty() || p.overlays.isNotEmpty() || p.pips.isNotEmpty() } == true) request() } }
         private fun request() { if (queued.compareAndSet(false, true)) h.post { queued.set(false); draw() } }
 
         fun attach(s: Surface, w: Int, hh: Int) = h.post { if (!alive) return@post; surface = s; vw = w; vh = hh; window = egl.window(s); request() }
-        fun resize(w: Int, hh: Int) = h.post { vw = w; vh = hh }
+        fun resize(w: Int, hh: Int) = h.post { vw = w; vh = hh; stale = true }
         fun detach() {
             val done = java.util.concurrent.CountDownLatch(1)
             h.post { window?.let { egl.destroy(it) }; window = null; surface?.release(); surface = null; done.countDown() }
@@ -198,6 +202,7 @@ class Preview(private val ctx: Context, private val onError: (String) -> Unit) {
         }
 
         private fun draw() {
+            if (stale) { stale = false; window?.let { egl.destroy(it) }; window = surface?.let { egl.window(it) } }
             val win = window ?: return
             if (!egl.makeCurrent(win)) return
             val p = pr

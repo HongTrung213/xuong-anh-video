@@ -16,7 +16,7 @@ import androidx.media3.exoplayer.source.SilenceMediaSource
 
 /** Trình phát của một hàng. Ảnh và khoảng trống được thay bằng đoạn im lặng nên cả hàng là một danh sách liền mạch. */
 @OptIn(UnstableApi::class)
-class Deck(private val ctx: Context, main: Boolean = false, private val sight: Boolean = true) {
+class Deck(private val ctx: Context, main: Boolean = false, private val sight: Boolean = true, private val muted: () -> Boolean = { false }) {
     val player: ExoPlayer = ExoPlayer.Builder(ctx).setSeekParameters(SeekParameters.EXACT)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), main)
         .setHandleAudioBecomingNoisy(main).build()
@@ -76,7 +76,7 @@ class Deck(private val ctx: Context, main: Boolean = false, private val sight: B
     }
 
     fun now(): Long? = seg?.let { it.startMs + (player.currentPosition / it.speed).toLong().coerceIn(0, it.durMs - 1) }
-    fun volume(ms: Long) { player.volume = (seg?.gainAt(ms) ?: 0f).coerceIn(0f, 1f) }
+    fun volume(ms: Long) { player.volume = if (muted()) 0f else (seg?.gainAt(ms) ?: 0f).coerceIn(0f, 1f) }
 
     /** Hàng phụ chỉ chạy khi hàng chính đang chạy thật: hàng chính còn nạp mà hàng phụ chạy trước là lệch tiếng. */
     fun hold() { if (player.playWhenReady) player.pause(); wait = 2000; fixedAt = 0 }

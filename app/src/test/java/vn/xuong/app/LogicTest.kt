@@ -3,7 +3,7 @@ package vn.xuong.app
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.*
 import org.junit.Test
-import vn.xuong.app.core.TextSpec
+import vn.xuong.app.core.*
 import vn.xuong.app.gl.Catalog
 import vn.xuong.app.photo.*
 import vn.xuong.app.ui.dragCrop
@@ -156,6 +156,73 @@ class LogicTest {
                 if (n in 100..149 || n > 185) assertTrue("bắt đầu $start, nhịp $n lệch ${row - lead}", kotlin.math.abs(row - lead) <= 153)
             }
             assertTrue("bắt đầu $start tua $jumps lần", jumps <= 1)
+        }
+    }
+
+    // --- chữ theo nét ---
+
+    /** Đoạn chữ giả: mỗi chữ rộng 0,5 lần cỡ chữ. */
+    private fun block(n: Int) = Block(List(n) { "a" }, FloatArray(n) { it * .5f + .25f }, FloatArray(n) { .5f }, IntArray(n), floatArrayOf(n * .5f), -.8f, 1f)
+    private val flat = listOf(-5f, 0f, 5f, 0f)
+
+    @Test fun lineMeasuresAndTurns() {
+        val l = Line(listOf(0f, 0f, 3f, 0f, 3f, 4f)); assertEquals(7f, l.length, 1e-4f); assertFalse(l.closed)
+        assertEquals(3f to 1f, l.point(4f)); assertEquals(-2f to 0f, l.point(-2f)); assertEquals(3f to 6f, l.point(9f))
+        assertEquals(0f, l.angle(1f, .2f), .01f); assertEquals(90f, l.angle(5f, .2f), .01f)
+        val o = Line(listOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f, 0f, 0f)); assertTrue(o.closed); assertEquals(o.point(.5f), o.point(4.5f)); assertEquals(o.point(3.5f), o.point(-.5f))
+    }
+
+    @Test fun strokeIsSmoothedAndClosed() {
+        assertNull(Sketch.clean(listOf(0f, 0f, 3f, 0f), 10f))
+        val hand = (0..200).flatMap { val a = it / 200.0 * 6.1; listOf((100 * Math.cos(a) + it % 2).toFloat(), (100 * Math.sin(a)).toFloat()) }
+        val c = Line(Sketch.clean(hand, 10f)!!); assertTrue("hai đầu gần nhau phải khép vòng", c.closed); assertEquals(628f, c.length, 40f)
+        val open = Sketch.clean(listOf(0f, 0f, 50f, 40f, 100f, 0f), 10f)!!; assertFalse(Line(open).closed)
+        assertEquals("đầu nét giữ nguyên chỗ", 0f, open[0], .01f); assertEquals(100f, open[open.size - 2], .01f)
+        val (cx, _, p) = Sketch.center(listOf(10f, 0f, 30f, 10f), 2f); assertEquals(20f, cx); assertEquals(listOf(-20f, -10f, 20f, 10f), p)
+        for (n in Sketch.presets) { val q = Sketch.preset(n, 10f); assertEquals(n, n == "Vòng tròn", Line(q).closed); assertTrue(n, q.all { it in -8f..8f }) }
+    }
+
+    @Test fun lettersFollowThePath() {
+        val b = block(8); val s = TextSpec("aaaaaaaa", path = flat, lift = 0f)
+        fun xs(t: TextSpec, ms: Long?) = arrange(t, b, ms).toList().chunked(5)
+        assertEquals("canh giữa", -1.75f, xs(s, null)[0][0], 1e-3f); assertEquals(-4.75f, xs(s.copy(align = 0), null)[0][0], 1e-3f); assertEquals(4.75f, xs(s.copy(align = 2), null)[7][0], 1e-3f)
+        val even = xs(s.copy(even = true), null); assertEquals(-4.75f, even[0][0], 1e-3f); assertEquals(4.75f, even[7][0], 1e-3f)
+        val tight = arrange(s, block(40), null).toList().chunked(5); assertEquals("chữ dài phải co lại", .5f, tight[0][3], 1e-3f); assertTrue(tight.all { it[0] in -5f..5f })
+        val run = s.copy(flow = Flow.RUN, lap = 2f)
+        assertTrue("đầu lượt chưa chữ nào hiện", xs(run, 0).all { it[4] <= .1f }); assertTrue("giữa lượt hiện đủ", xs(run, 1000).all { it[4] == 1f }); assertTrue("cuối lượt ra hết", xs(run, 1999).all { it[4] <= .1f })
+        assertTrue(xs(run, 1100)[3][0] > xs(run, 1000)[3][0]); assertEquals("lượt sau lặp lại", xs(run, 700)[3][0], xs(run, 2700)[3][0], .01f)
+        assertEquals("nằm thẳng khi nét thẳng", 0f, xs(run, 1000)[3][2], .01f)
+        val down = xs(s.copy(path = listOf(0f, -5f, 0f, 5f), lift = 1f), null)[3]; assertEquals(90f, down[2], .01f); assertEquals("cách nét về phía đầu chữ", 1f, down[0], .01f)
+        assertEquals(xs(s, null)[2][0], xs(s.copy(flow = Flow.ENTER, lap = 1f), 1500)[2][0], 1e-3f)
+        val ring = s.copy(path = Sketch.preset("Vòng tròn", 6f), flow = Flow.RUN, lap = 3f); assertTrue(xs(ring, 1234).all { it[4] == 1f }); assertEquals(xs(ring, 0)[1][0], xs(ring, 3000)[1][0], .02f)
+    }
+
+    @Test fun lettersSpreadInTightBends() {
+        // Lòng chữ U hẹp: giữa thân các chữ liền nhau vẫn phải cách nhau gần đủ một bề rộng chữ
+        val u = (0..60).flatMap { val g = Math.PI * (1 - it / 60.0); listOf((1.5 * Math.cos(g)).toFloat(), (1.5 * Math.sin(g)).toFloat()) }
+        val g = arrange(TextSpec("aaaaaa", path = u), block(6), null).toList().chunked(5).map { val r = Math.toRadians(it[2].toDouble()); it[0] + .35 * Math.sin(r) to it[1] - .35 * Math.cos(r) }
+        for ((a, b) in g.zipWithNext()) assertTrue("${Math.hypot(a.first - b.first, a.second - b.second)}", Math.hypot(a.first - b.first, a.second - b.second) > .43)
+    }
+
+    @Test fun lettersMoveOneByOne() {
+        val b = block(4); val s = TextSpec("aaaa")
+        fun a(f: Flow, ms: Long) = arrange(s.copy(flow = f, lap = 1f), b, ms).toList().chunked(5)
+        assertEquals(listOf(true, true, false, false), a(Flow.TYPE, 400).map { it[4] > .5f }); assertTrue(a(Flow.TYPE, 1000).all { it[4] == 1f })
+        val rest = arrange(s, b, null).toList().chunked(5)
+        assertEquals(rest.map { it[1] }, a(Flow.FALL, 3000).map { it[1] }); assertTrue(a(Flow.FALL, 100)[0][1] < rest[0][1])
+        for (f in listOf(Flow.WAVE, Flow.HOP)) assertTrue((0..9).all { i -> a(f, i * 100L).zip(rest).all { (x, y) -> abs(x[1] - y[1]) < .5f && x[0] == y[0] } })
+    }
+
+    @Test fun routeMovesTheWholeBlock() {
+        val r = Route(listOf(0f, 0f, 1f, 0f, 1f, 1f))
+        assertEquals(Triple(0f, 0f, 0f), r.at(0, 2000)); assertEquals(1f, r.at(1000, 2000).first, .01f); assertEquals(1f, r.at(9000, 2000).second, .01f)
+        assertEquals(r.copy(lap = 1f).at(250, 2000).first, r.copy(lap = 1f).at(1250, 2000).first, .01f); assertEquals(90f, r.copy(turn = true).at(1800, 2000).third, 1f)
+    }
+
+    @Test fun collageFillsTheFrame() {
+        for (n in 2..Collage.MAX) for (l in Collage.layouts(n)) {
+            assertEquals(n, l.size); assertEquals("kín khung", 1f, l.map { it.w * it.h }.sum(), 1e-3f)
+            for (i in l.indices) for (j in 0 until i) { val a = l[i]; val b = l[j]; assertTrue("không đè nhau", minOf(a.x + a.w, b.x + b.w) - maxOf(a.x, b.x) < 1e-3f || minOf(a.y + a.h, b.y + b.h) - maxOf(a.y, b.y) < 1e-3f) }
         }
     }
 }

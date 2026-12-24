@@ -88,7 +88,8 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
     // Ngừng tay vài giây là lưu nháp, để app có bị tắt ngang cũng không mất việc đang làm.
     LaunchedEffect(vm.doc) { delay(4000); vm.autosave() }
     fun exit() { scope.launch { vm.autosave(); vm.close(); onExit() } }
-    BackHandler { when { vm.busy != null -> {}; tool == Tool.CROP -> endCrop(); tool != Tool.NONE -> tool = Tool.NONE; else -> exit() } }
+    LaunchedEffect(tool, vm.selected) { if (tool != Tool.TEXT) vm.draw = false }
+    BackHandler { when { vm.busy != null -> {}; vm.draw -> vm.draw = false; tool == Tool.CROP -> endCrop(); tool != Tool.NONE -> tool = Tool.NONE; else -> exit() } }
 
     fun focusPix() { if (vm.current == null) vm.selected = doc?.layers?.lastOrNull { it.pix != null && !it.paint }?.id ?: doc?.layers?.lastOrNull()?.id }
     fun open(t: Tool) {
@@ -113,7 +114,7 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
             }
 
-            Stage(vm, tool, color, size, soft, strength, cut, tol, crop, { crop = it }, ratio, Modifier.weight(1f)) { tool = Tool.TEXT }
+            Stage(vm, tool, color, size, soft, strength, cut, tol, crop, { crop = it }, ratio, Modifier.weight(1f)) { vm.openPath = false; tool = Tool.TEXT }
 
             val cur = vm.current
             val ctx = LocalContext.current
@@ -122,13 +123,14 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
             val sub = cur?.name ?: ""
             when (tool) {
                 Tool.NONE -> {
-                    if (cur != null && !cur.locked) QuickBar(vm, cur) { tool = Tool.TEXT }
+                    if (cur != null && !cur.locked) QuickBar(vm, cur) { vm.openPath = false; tool = Tool.TEXT }
                     LazyRow(Modifier.fillMaxWidth().background(Panel).padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                         item { ToolButton(Icons.Outlined.Crop, "Cắt xoay", enabled = doc != null) { open(Tool.CROP) } }
                         item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc", enabled = doc != null) { open(Tool.LOOK) } }
                         item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng", enabled = doc != null) { open(Tool.FX) } }
                         item { ToolButton(Icons.Outlined.Tune, "Chỉnh màu", enabled = doc != null) { open(Tool.ADJUST) } }
-                        item { ToolButton(Icons.Outlined.Title, "Chữ", enabled = doc != null) { vm.selected = null; open(Tool.TEXT) } }
+                        item { ToolButton(Icons.Outlined.Title, "Chữ", enabled = doc != null) { vm.openPath = false; vm.selected = null; open(Tool.TEXT) } }
+                        item { ToolButton(Icons.Outlined.Gesture, "Chữ theo nét", enabled = doc != null) { vm.addSpec(TextSpec("Chữ uốn theo nét bạn vẽ"), "Chữ"); vm.openPath = true; tool = Tool.TEXT; vm.draw = true } }
                         item { ToolButton(Icons.Outlined.EmojiEmotions, "Nhãn dán", enabled = doc != null) { tool = Tool.STICKER } }
                         item { ToolButton(Icons.Outlined.AddPhotoAlternate, "Thêm ảnh", enabled = doc != null) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
                         item { ToolButton(Icons.Outlined.ContentCut, "Tách nền", enabled = doc != null) { open(Tool.CUT) } }
@@ -139,7 +141,7 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                 Tool.ADJUST -> PanelBox("Chỉnh màu · $sub", { tool = Tool.NONE }, { if (cur?.grade?.adj?.isNotEmpty() == true) TextButton({ vm.editLayer { it.copy(grade = it.grade.copy(adj = emptyMap())) } }) { Text("Đặt lại") } }) { if (cur != null) AdjustPanel(cur.grade) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
                 Tool.LOOK -> PanelBox("Bộ lọc · $sub", { tool = Tool.NONE }) { if (cur != null) LookPanel(ctx, cur.grade, src, srcKey) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
                 Tool.FX -> PanelBox("Hiệu ứng · $sub", { tool = Tool.NONE }, { if (cur?.fx?.isNotEmpty() == true) TextButton({ vm.editLayer { it.copy(fx = emptyList()) } }) { Text("Bỏ hết") } }) { if (cur != null) FxPanel(ctx, cur.fx, src, srcKey) { k, f -> vm.editLayer(k) { it.copy(fx = f) } } }
-                Tool.TEXT -> { val s = cur?.spec; if (s == null) LaunchedEffect(Unit) { tool = Tool.NONE } else PanelBox(if (s.shape != null) "Hình khối" else "Chữ", { tool = Tool.NONE }) { TextPanel(s) { k, n -> vm.editLayer(k) { it.copy(spec = n, name = if (n.shape == null) n.text.lineSequence().first().take(18).ifEmpty { "Chữ" } else it.name) } } } }
+                Tool.TEXT -> { val s = cur?.spec; if (s == null) LaunchedEffect(Unit) { tool = Tool.NONE } else PanelBox(if (s.shape != null) "Hình khối" else "Chữ", { tool = Tool.NONE }) { TextPanel(s, PathKit(vm.draw, doc!!.w / (cur.em * cur.at.scale), cur.em * cur.at.scale / min(doc.w, doc.h), { vm.draw = true }, { v -> val px = v * min(doc.w, doc.h); vm.editLayer("tsize") { l -> val old = l.em * l.at.scale; l.copy(em = px, at = l.at.copy(scale = 1f), spec = l.spec?.copy(path = l.spec.path?.map { it * old / px })) } }), start = if (vm.openPath) "Theo nét" else null) { k, n -> vm.editLayer(k) { it.copy(spec = n, name = if (n.shape == null) n.text.lineSequence().first().take(18).ifEmpty { "Chữ" } else it.name) } } } }
                 Tool.STICKER -> PanelBox("Nhãn dán", { tool = Tool.NONE }) { StickerPanel { s, n -> vm.addSpec(s, n) } }
                 Tool.BRUSH -> PanelBox("Cọ vẽ", { tool = Tool.NONE }) {
                     Swatches(color) { color = it ?: color }
@@ -243,6 +245,7 @@ private fun Stage(
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var finger by remember { mutableStateOf<Offset?>(null) }
+    var trail by remember { mutableStateOf(emptyList<Offset>()) }
     val doc = vm.draft ?: vm.doc
     LaunchedEffect(doc?.w, doc?.h, tool == Tool.CROP) { zoom = 1f; pan = Offset.Zero }
 
@@ -273,6 +276,13 @@ private fun Stage(
                 val down = awaitFirstDown()
                 val v0 = look() ?: return@awaitEachGesture
                 val start = down.position
+                if (vm.draw) {
+                    trail = listOf(start)
+                    drag(down.id) { c -> trail = trail + c.historical.map { it.position } + c.position; c.consume() }
+                    val pts = trail.map { v0.toDoc(it) }; trail = emptyList()
+                    vm.finishDraw(pts.flatMap { listOf(it.x, it.y) })
+                    return@awaitEachGesture
+                }
                 if (tool == Tool.CROP) {
                     val d = vm.draft ?: return@awaitEachGesture
                     val r0 = cropNow
@@ -356,7 +366,10 @@ private fun Stage(
                 }
             }
             drawImage(img, dstOffset = IntOffset(o.x.roundToInt(), o.y.roundToInt()), dstSize = IntSize(max(1, sz.width.roundToInt()), max(1, sz.height.roundToInt())), filterQuality = FilterQuality.Medium)
-            if (tool == Tool.CROP) {
+            if (vm.draw) {
+                drawRect(Amber, o, sz, style = Outline(2.dp.toPx()))
+                if (trail.size > 1) drawPath(Path().apply { moveTo(trail[0].x, trail[0].y); trail.drop(1).forEach { lineTo(it.x, it.y) } }, Amber, style = Outline(4.dp.toPx()))
+            } else if (tool == Tool.CROP) {
                 val a = v.toView(crop.left * d.w, crop.top * d.h); val b = v.toView(crop.right * d.w, crop.bottom * d.h)
                 val shade = Color(0xB3131417)
                 drawRect(shade, Offset.Zero, Size(this.size.width, a.y)); drawRect(shade, Offset(0f, b.y), Size(this.size.width, this.size.height - b.y))

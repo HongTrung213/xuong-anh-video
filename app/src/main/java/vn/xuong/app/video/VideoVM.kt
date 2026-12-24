@@ -24,8 +24,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import vn.xuong.app.core.Flow
 import vn.xuong.app.core.Media
 import vn.xuong.app.core.Projects
+import vn.xuong.app.core.Route
+import vn.xuong.app.core.Sketch
 import vn.xuong.app.core.TextSpec
 import vn.xuong.app.core.writeSafely
 import vn.xuong.app.photo.newId
@@ -67,7 +70,7 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     val nothingPicked get() = clipId == null && overlayId == null && pipId == null && soundId == null
 
     /** Mỗi lúc chỉ chọn một thứ; gọi không tham số để bỏ chọn. */
-    fun pick(clip: String? = null, overlay: String? = null, pip: String? = null, sound: String? = null) { clipId = clip; overlayId = overlay; pipId = pip; soundId = sound }
+    fun pick(clip: String? = null, overlay: String? = null, pip: String? = null, sound: String? = null) { draw = null; clipId = clip; overlayId = overlay; pipId = pip; soundId = sound }
 
     var busy by mutableStateOf<String?>(null); private set
     var message by mutableStateOf<String?>(null)
@@ -141,6 +144,7 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     } }
 
     fun close() {
+        stopVoice(false); draw = null
         preview?.release(); preview = null; project = null; undo = emptyList(); redo = emptyList(); saved = null
         thumbs.clear(); asked.evictAll(); waves.clear()
         viewModelScope.launch(thumbThread) { reader?.second?.release(); reader = null }
@@ -289,6 +293,90 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
         val n = o.copy(startMs = t, endMs = min(p.durMs, t + 3000))
         edit { it.copy(overlays = it.overlays + n) }
         pick(overlay = n.id)
+    }
+
+    // --- nét vẽ tay ---
+
+    enum class Draw { TEXT, ROUTE }
+    /** Đang chờ người dùng vẽ nét trên khung xem: nét cho chữ nằm theo hay nét cho cả khối di chuyển. */
+    var draw by mutableStateOf<Draw?>(null)
+    /** Mở bảng chữ ngay ở thẻ Theo nét. */
+    var openPath = false
+
+    /** Nhận nét vừa vẽ, tọa độ theo pixel của khung xem rộng [w] cao [h]. */
+    fun finishDraw(raw: List<Float>, w: Float, h: Float) {
+        val kind = draw ?: return
+        val short = min(w, h)
+        val p = Sketch.clean(raw, short * .12f)
+        if (p == null) { message = "Nét hơi ngắn. Hãy kéo một nét dài hơn trên khung hình."; return }
+        draw = null
+        if (kind == Draw.TEXT) {
+            val (cx, cy, _) = Sketch.center(p)
+            editOverlay { o ->
+                val s = o.spec ?: return@editOverlay o
+                // Vẽ nét trong video là để chữ chạy, nên bật chạy luôn nếu chưa chọn kiểu nào
+                val f = if (s.flow == Flow.STILL) s.copy(flow = Flow.RUN, lap = Flow.RUN.lap) else s
+                o.copy(cx = cx / w, cy = cy / h, rot = 0f, spec = f.copy(path = Sketch.center(p, 1 / (o.size * short)).third))
+            }
+        }
+        else {
+            val pts = p.mapIndexed { i, v -> (v - p[i % 2]) / short }
+            editOverlay { it.copy(cx = p[0] / w, cy = p[1] / h, route = (it.route ?: Route(pts)).copy(pts = pts)) }
+            editPip { it.copy(cx = p[0] / w, cy = p[1] / h, route = (it.route ?: Route(pts)).copy(pts = pts)) }
+        }
+        replay()
+    }
+
+    /** Phát lại từ lúc đoạn đang chọn xuất hiện để thấy ngay chuyển động. */
+    fun replay() { val t = overlay?.startMs ?: pip?.startMs ?: return; preview?.let { it.seek(t); it.play() } }
+
+    // --- thu âm ---
+
+    var voice by mutableStateOf<Voice?>(null); private set
+    private var voiceAt = 0L
+
+    fun startVoice() {
+        val pv = preview ?: return
+        if (voice != null) return
+        voiceAt = if (pv.positionMs > (project?.durMs ?: 0) - 500) 0 else pv.positionMs
+        try { voice = Voice(ctx, File(dir(), "voice_${newId()}.m4a")) } catch (e: Throwable) { report("Không mở được micro", e); return }
+        // Tắt tiếng lúc thu để loa không lọt vào micro
+        pv.muted = true; pv.seek(voiceAt); pv.play()
+    }
+
+    fun stopVoice(keep: Boolean = true) {
+        val v = voice ?: return
+        voice = null
+        preview?.let { it.pause(); it.muted = false }
+        val f = v.stop()
+        if (!keep) { f?.delete(); return }
+        val ms = f?.let { runCatching { Probe.audioMs(ctx, Uri.fromFile(it)) }.getOrDefault(0) } ?: 0
+        if (f == null || ms < 200) { message = "Đoạn thu quá ngắn"; return }
+        val n = (project?.sounds?.count { it.name.startsWith("Giọng đọc") } ?: 0) + 1
+        put(Sound(Uri.fromFile(f).toString(), "Giọng đọc $n", ms, startMs = voiceAt))
+        preview?.seek(voiceAt)
+    }
+
+    // --- dừng hình ---
+
+    /** Chèn ảnh của khung hình dưới vạch phát thành một clip đứng yên 2 giây. */
+    fun freeze() = work("Dừng hình") {
+        val p = project ?: return@work; val at = preview?.positionMs ?: return@work
+        preview?.pause()
+        val i = p.indexAt(at.coerceAtMost(p.durMs - 1)); val c = p.clips[i]; val local = (at - p.startOf(i)).coerceIn(0, c.durMs - 1)
+        val still = if (c.image) c.copy(id = newId(), trans = null) else withContext(Dispatchers.IO) {
+            val b = MediaMetadataRetriever().run { try { setDataSource(ctx, Uri.parse(c.uri)); getFrameAtTime((c.inMs + (local * c.speed).toLong()) * 1000, MediaMetadataRetriever.OPTION_CLOSEST) } finally { release() } } ?: error("Không đọc được khung hình này")
+            val f = File(dir(), "img_${newId()}.jpg"); f.writeSafely { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            c.copy(uri = Uri.fromFile(f).toString(), image = true, srcMs = 2000, w = b.width, h = b.height, audio = false, inMs = 0, outMs = 2000, speed = 1f, volume = 1f, trans = null, id = newId())
+        }
+        edit { q ->
+            val s = q.split(at)
+            val base = s ?: q
+            val to = if (s != null) i + 1 else if (local < c.durMs / 2) i else i + 1
+            base.copy(clips = base.clips.toMutableList().apply { add(to, still) })
+        }
+        pick(clip = still.id)
+        project?.let { q -> preview?.seek(q.startOf(q.clips.indexOfFirst { it.id == still.id })) }
     }
 
     fun addText(s: TextSpec, size: Float = .1f, cy: Float = .5f) = place(Overlay(spec = s, size = size, cy = cy))

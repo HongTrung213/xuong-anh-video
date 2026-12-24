@@ -51,7 +51,22 @@ data class TextSpec(
     val spacing: Float = 0f,
     val lineGap: Float = 1f,
     val shape: Shape? = null,
-)
+    /** Nét mà chữ nằm dọc theo: x, y, x, y... quanh tâm, đơn vị là cỡ chữ. */
+    val path: List<Float>? = null,
+    val flow: Flow = Flow.STILL,
+    /** Số giây mỗi lượt chuyển động. */
+    val lap: Float = 3f,
+    /** Dàn chữ đều hết nét. */
+    val even: Boolean = false,
+    /** Khoảng cách từ nét tới chân chữ. */
+    val lift: Float = .1f,
+    /** Màu vẽ chính nét đó, null là không hiện. */
+    val rail: Int? = null,
+) {
+    /** Phần quyết định hình dáng chữ cái, không tính cách sắp đặt. */
+    val plain get() = copy(path = null, flow = Flow.STILL, lap = 3f, even = false, lift = .1f, rail = null)
+    val alive get() = shape == null && (path != null || flow != Flow.STILL)
+}
 
 class TextPreset(val name: String, val spec: TextSpec)
 

@@ -24,6 +24,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import vn.xuong.app.core.Flow
 import vn.xuong.app.core.TextSpec
 import vn.xuong.app.core.textPresets
 import vn.xuong.app.gl.Catalog
@@ -50,7 +54,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class VTool { NONE, LOOK, FX, ADJUST, SPEED, VOLUME, FRAME, TEXT, STICKER, PLACE, KEY, SOUND, TRANS, LENGTH }
+private enum class VTool { NONE, LOOK, FX, ADJUST, SPEED, VOLUME, FRAME, TEXT, STICKER, PLACE, KEY, SOUND, TRANS, LENGTH, MOVE, VOICE }
 
 fun clock(ms: Long) = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
@@ -68,6 +72,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
     val addClips = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { if (it.isNotEmpty()) vm.addClips(it) }
     val pickPips = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Project.MAX_PIPS)) { if (it.isNotEmpty()) vm.addPips(it) }
     val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) vm.addSound(it) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) tool = VTool.VOICE else vm.message = "Cần quyền dùng micro để thu âm. Bạn có thể bật lại trong Cài đặt của máy, mục Quyền của Xưởng." }
     val addPips = { pickPips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val addSound = {
         try { pickSound.launch(arrayOf("audio/*", "application/ogg", "video/*")) } catch (_: android.content.ActivityNotFoundException) { vm.message = "Máy này không có ứng dụng chọn file" }
@@ -79,6 +84,8 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
     BackHandler {
         when {
             vm.exporting != null || vm.busy != null -> {}
+            vm.voice != null -> vm.stopVoice()
+            vm.draw != null -> vm.draw = null
             tool != VTool.NONE -> tool = VTool.NONE
             !vm.nothingPicked -> vm.pick()
             else -> exit()
@@ -93,7 +100,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
     LaunchedEffect(vm.overlayId, vm.clipId, vm.pipId, vm.soundId) {
         if (tool == VTool.TEXT && vm.overlay?.spec == null) tool = VTool.NONE
         if (tool in setOf(VTool.SPEED, VTool.LENGTH, VTool.VOLUME) && vm.clip == null && vm.pip == null) tool = VTool.NONE
-        if (tool in setOf(VTool.PLACE, VTool.KEY) && vm.pip == null || tool == VTool.SOUND && vm.sound == null) tool = VTool.NONE
+        if (tool in setOf(VTool.PLACE, VTool.KEY, VTool.MOVE) && vm.pip == null || tool == VTool.SOUND && vm.sound == null) tool = VTool.NONE
     }
 
     Box(Modifier.fillMaxSize().background(Ink)) {
@@ -108,7 +115,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
             }
             if (p == null || pv == null) { Spacer(Modifier.weight(1f)); return@Column }
 
-            Viewer(vm, p, pv, Modifier.weight(1f)) { tool = VTool.TEXT }
+            Viewer(vm, p, pv, Modifier.weight(1f)) { vm.openPath = false; tool = VTool.TEXT }
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${clock(pv.positionMs)} / ${clock(p.durMs)}", color = Dim, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
@@ -129,7 +136,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
 
             when (tool) {
                 VTool.NONE -> Tools(vm, { tool = it }, { addClips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                    addPips, addSound)
+                    addPips, addSound) { if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) tool = VTool.VOICE else askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
                 VTool.LOOK -> PanelBox("Bộ lọc · $nth", { tool = VTool.NONE }, { if (target?.grade?.look != null) all { it.copy(grade = it.grade.copy(look = target.grade.look, lookAmt = target.grade.lookAmt)) } }) {
                     if (target != null) LookPanel(ctx, target.grade, src, srcKey) { k, g -> vm.editClip(k) { it.copy(grade = g) } } }
                 VTool.FX -> PanelBox("Hiệu ứng · $nth", { tool = VTool.NONE }, { if (target?.fx?.isNotEmpty() == true) all { it.copy(fx = target.fx) } }) {
@@ -154,7 +161,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                     if (target != null) Slide("Phóng $nth", target.zoom, .3f..4f, 1f, { "%.2f×".format(it) }) { z -> vm.editClip("zoom") { it.copy(zoom = z) } }
                 }
                 VTool.STICKER -> PanelBox("Nhãn dán", { tool = VTool.NONE }) { StickerPanel { s, _ -> vm.addText(s, if (s.shape != null) .1f else .2f) } }
-                VTool.TEXT -> { val o = vm.overlay; val s = o?.spec; if (s != null) PanelBox(if (s.shape != null) "Hình khối" else "Chữ", { tool = VTool.NONE }) { TextPanel(s, motion(vm, o)) { k, n -> vm.editOverlay(k) { it.copy(spec = n) } } }
+                VTool.TEXT -> { val o = vm.overlay; val s = o?.spec; if (s != null) PanelBox(if (s.shape != null) "Hình khối" else "Chữ", { tool = VTool.NONE }) { TextPanel(s, kit(vm, p, o), motion(vm, o), if (vm.openPath) "Theo nét" else null) { k, n -> vm.editOverlay(k) { it.copy(spec = n) } } }
                     else if (o != null) PanelBox("Ảnh dán", { tool = VTool.NONE }) { motion(vm, o).forEach { it.second() } } }
                 VTool.PLACE -> PanelBox("Vị trí · $nth", { tool = VTool.NONE }) { if (pip != null) {
                     val (w, h) = p.outSize(640)
@@ -167,6 +174,8 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                     Slide("Độ trong", pip.opacity, reset = 1f) { v -> vm.editPip("po") { it.copy(opacity = v) } }
                     Chips(Anim.entries, { it.label }, { it == pip.anim }, Modifier.padding(vertical = 8.dp)) { a -> vm.editPip { it.copy(anim = a) }; pv.seek(pip.startMs); pv.play() }
                 } }
+                VTool.MOVE -> PanelBox("Di chuyển · $nth", { tool = VTool.NONE; vm.draw = null }) { if (pip != null) RouteTab(pip.route, vm.draw != null, { vm.draw = VideoVM.Draw.ROUTE }, { vm.replay() }) { k, r -> vm.editPip(k) { it.copy(route = r) } } }
+                VTool.VOICE -> PanelBox("Thu âm giọng đọc", { vm.stopVoice(); tool = VTool.NONE }) { VoicePanel(vm, p, pv) { tool = VTool.NONE } }
                 VTool.KEY -> PanelBox("Xóa phông màu · $nth", { tool = VTool.NONE }) { if (pip != null) {
                     Chips(listOf(null to "Giữ phông", 0xFF00C040.toInt() to "Phông xanh lá", 0xFF1040E0.toInt() to "Phông xanh dương"), { it.second }, { it.first == pip.key }) { k -> vm.editPip { it.copy(key = k.first) } }
                     if (pip.key != null) Slide("Mức xóa", pip.keyAmt, reset = .4f, modifier = Modifier.padding(top = 8.dp)) { v -> vm.editPip("pk") { it.copy(keyAmt = v) } }
@@ -210,18 +219,42 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
     vm.message?.let { Notice(it) { vm.message = null; if (vm.project == null && vm.busy == null) onExit() } }
 }
 
+private fun kit(vm: VideoVM, p: Project, o: Overlay): PathKit {
+    val (w, h) = p.outSize(640)
+    return PathKit(vm.draw == VideoVM.Draw.TEXT, w / min(w, h).toFloat() / o.size, o.size, { vm.preview?.pause(); vm.draw = VideoVM.Draw.TEXT }, { v ->
+        vm.editOverlay("tsize") { x -> x.copy(size = v, spec = x.spec?.copy(path = x.spec.path?.map { it * x.size / v })) }
+    }) { vm.replay() }
+}
+
+@Composable
+private fun VoicePanel(vm: VideoVM, p: Project, pv: Preview, close: () -> Unit) {
+    val v = vm.voice
+    var level by remember { mutableFloatStateOf(0f) }
+    var ms by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(v) { while (v != null) { level = maxOf(v.level(), level * .8f); ms = v.ms; if (ms > 1500 && !pv.playing && pv.positionMs >= p.durMs - 60) { vm.stopVoice(); close() }; delay(60) } }
+    DisposableEffect(Unit) { onDispose { vm.stopVoice() } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (v == null) "Thu từ vạch phát hiện tại. Video chạy cùng nhưng tắt tiếng để không lọt vào micro." else clock(ms), color = if (v == null) Dim else Paper, fontSize = if (v == null) 13.sp else 22.sp)
+        LinearProgressIndicator({ level.coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = Jade, trackColor = Raised)
+        Button({ if (v == null) vm.startVoice() else { vm.stopVoice(); close() } }, colors = ButtonDefaults.buttonColors(containerColor = if (v == null) Amber else Alarm)) {
+            Icon(if (v == null) Icons.Outlined.Mic else Icons.Outlined.Stop, null, Modifier.size(20.dp)); Text(if (v == null) "  Bắt đầu thu" else "  Dừng và giữ lại", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 private fun motion(vm: VideoVM, o: Overlay): List<Pair<String, @Composable () -> Unit>> = listOf(
     "Động" to { Chips(Anim.entries, { it.label }, { it == o.anim }) { a -> vm.editOverlay { it.copy(anim = a) }; vm.preview?.let { it.seek(o.startMs); it.play() } } },
+    "Di chuyển" to { RouteTab(o.route, vm.draw == VideoVM.Draw.ROUTE, { vm.draw = VideoVM.Draw.ROUTE }, { vm.replay() }) { k, r -> vm.editOverlay(k) { it.copy(route = r) } } },
     "Độ trong" to { Slide("Độ trong", o.opacity, reset = 1f) { v -> vm.editOverlay("oa") { it.copy(opacity = v) } } },
 )
 
 @Composable
-private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPip: () -> Unit, addSound: () -> Unit) {
+private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPip: () -> Unit, addSound: () -> Unit, voice: () -> Unit) {
     val clip = vm.clip ?: vm.pip?.clip
     val pip = vm.pip
     LazyRow(Modifier.fillMaxWidth().background(Panel).padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
         if (vm.overlay != null) {
-            item { ToolButton(Icons.Outlined.Edit, "Sửa") { open(VTool.TEXT) } }
+            item { ToolButton(Icons.Outlined.Edit, "Sửa") { vm.openPath = false; open(VTool.TEXT) } }
             item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
             item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
         } else if (vm.sound != null) {
@@ -232,12 +265,14 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
         } else if (clip != null) {
             item { ToolButton(Icons.Outlined.ContentCut, "Tách") { vm.split() } }
             if (pip != null) item { ToolButton(Icons.Outlined.OpenWith, "Vị trí") { open(VTool.PLACE) } }
+            if (pip != null) item { ToolButton(Icons.Outlined.Gesture, "Di chuyển") { open(VTool.MOVE) } }
             item { if (clip.image) ToolButton(Icons.Outlined.Timer, "Thời lượng") { open(VTool.LENGTH) } else ToolButton(Icons.Outlined.Speed, "Tốc độ") { open(VTool.SPEED) } }
             item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) } }
             item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) } }
             item { ToolButton(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) } }
             if (clip.audio) item { ToolButton(Icons.AutoMirrored.Outlined.VolumeUp, "Âm lượng") { open(VTool.VOLUME) } }
             if (clip.audio) item { ToolButton(Icons.Outlined.MusicNote, "Tách tiếng") { vm.detachAudio() } }
+            if (pip == null) item { ToolButton(Icons.Outlined.PauseCircle, "Dừng hình") { vm.freeze() } }
             if (pip == null) item { ToolButton(Icons.Outlined.AspectRatio, "Khung hình") { open(VTool.FRAME) } }
             item { ToolButton(Icons.Outlined.Rotate90DegreesCw, "Quay 90°") { vm.editClip { it.copy(turns = (it.turns + 1) % 4) } } }
             item { ToolButton(Icons.Outlined.Flip, "Lật") { vm.editClip { it.copy(flip = !it.flip) } } }
@@ -256,8 +291,10 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
             item { ToolButton(Icons.Outlined.VideoLibrary, "Thêm clip", onClick = addClip) }
             item { ToolButton(Icons.Outlined.PictureInPicture, "Chồng video", onClick = addPip) }
             item { ToolButton(Icons.Outlined.MusicNote, "Âm thanh", onClick = addSound) }
-            item { ToolButton(Icons.Outlined.Title, "Chữ") { vm.addText(TextSpec("Chữ của bạn")); open(VTool.TEXT) } }
-            item { ToolButton(Icons.Outlined.Subtitles, "Phụ đề") { vm.addText(textPresets[2].spec.copy(text = "Phụ đề"), .06f, .86f); open(VTool.TEXT) } }
+            item { ToolButton(Icons.Outlined.Mic, "Thu âm", onClick = voice) }
+            item { ToolButton(Icons.Outlined.Title, "Chữ") { vm.openPath = false; vm.addText(TextSpec("Chữ của bạn")); open(VTool.TEXT) } }
+            item { ToolButton(Icons.Outlined.Gesture, "Chữ theo nét") { vm.addText(TextSpec("Chữ chạy theo nét bạn vẽ", flow = Flow.RUN, lap = Flow.RUN.lap), .08f); vm.openPath = true; open(VTool.TEXT); vm.draw = VideoVM.Draw.TEXT } }
+            item { ToolButton(Icons.Outlined.Subtitles, "Phụ đề") { vm.addText(textPresets[2].spec.copy(text = "Phụ đề"), .06f, .86f); vm.openPath = false; open(VTool.TEXT) } }
             item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) } }
             item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) } }
             item { ToolButton(Icons.Outlined.EmojiEmotions, "Nhãn dán") { open(VTool.STICKER) } }
@@ -271,8 +308,11 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
 private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, editText: () -> Unit) {
     val ctx = LocalContext.current
     val (ow, oh) = p.outSize(640)
+    // Đứng ở cuối video thì vẫn tính theo khung cuối, để chữ đang chọn không biến mất
+    fun now() = min(pv.positionMs, (vm.project?.durMs ?: 1) - 1)
     val boxes = remember { HashMap<Any?, Pair<Float, Float>>() }
     fun natural(o: Overlay) = boxes.getOrPut(o.spec ?: o.image) { FrameRenderer.overlayBox(ctx, o) }
+    var trail by remember { mutableStateOf(emptyList<Offset>()) }
     BoxWithConstraints(modifier.fillMaxWidth().clipToBounds().padding(8.dp), contentAlignment = Alignment.Center) {
         val r = ow.toFloat() / oh
         val w = min(maxWidth.value, maxHeight.value * r)
@@ -284,15 +324,17 @@ private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, edi
                     val d = awaitFirstDown()
                     val fw = size.width.toFloat(); val fh = size.height.toFloat(); val short = min(fw, fh)
                     fun hit(): Overlay? = vm.project?.overlays?.lastOrNull { o ->
-                        if (pv.positionMs !in o.startMs until o.endMs) return@lastOrNull false
-                        val (bw, bh) = natural(o); val a = -o.rot * PI.toFloat() / 180
-                        val x = d.position.x - o.cx * fw; val y = d.position.y - o.cy * fh
+                        if (now() !in o.startMs until o.endMs) return@lastOrNull false
+                        val (mx, my, mr) = o.route.shift(now(), o.startMs, o.endMs)
+                        val (bw, bh) = natural(o); val a = -(o.rot + mr) * PI.toFloat() / 180
+                        val x = d.position.x - o.cx * fw - mx * short; val y = d.position.y - o.cy * fh - my * short
                         abs(x * cos(a) - y * sin(a)) < bw * o.size * short / 2 + 12 && abs(x * sin(a) + y * cos(a)) < bh * o.size * short / 2 + 12
                     }
                     fun hitPip(): Pip? = vm.project?.pips?.sortedByDescending { it.lane }?.firstOrNull { q ->
-                        if (pv.positionMs !in q.startMs until q.endMs) return@firstOrNull false
-                        val (bw, bh) = q.box; val a = -q.rot * PI.toFloat() / 180
-                        val x = d.position.x - q.cx * fw; val y = d.position.y - q.cy * fh
+                        if (now() !in q.startMs until q.endMs) return@firstOrNull false
+                        val (mx, my, mr) = q.route.shift(now(), q.startMs, q.endMs)
+                        val (bw, bh) = q.box; val a = -(q.rot + mr) * PI.toFloat() / 180
+                        val x = d.position.x - q.cx * fw - mx * short; val y = d.position.y - q.cy * fh - my * short
                         abs(x * cos(a) - y * sin(a)) < bw * q.size * short / 2 + 8 && abs(x * sin(a) + y * cos(a)) < bh * q.size * short / 2 + 8
                     }
                     var moved = false
@@ -317,14 +359,40 @@ private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, edi
             }) {
                 val o = vm.overlay; val q = vm.pip
                 val short = min(size.width, size.height)
-                val (cx, cy, rot) = if (o != null) Triple(o.cx, o.cy, o.rot) else if (q != null) Triple(q.cx, q.cy, q.rot) else return@Canvas
-                if (pv.positionMs !in (o?.startMs ?: q!!.startMs) until (o?.endMs ?: q!!.endMs)) return@Canvas
+                if (vm.draw != null) {
+                    drawRect(Amber, style = Stroke(2.dp.toPx()))
+                    if (trail.size > 1) drawPath(Path().apply { moveTo(trail[0].x, trail[0].y); trail.drop(1).forEach { lineTo(it.x, it.y) } }, Amber, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    return@Canvas
+                }
+                if (o == null && q == null) return@Canvas
+                val start = o?.startMs ?: q!!.startMs; val end = o?.endMs ?: q!!.endMs
+                val route = if (o != null) o.route else q!!.route
+                val (mx, my, mr) = route.shift(now(), start, end)
+                val x0 = (o?.cx ?: q!!.cx) * size.width; val y0 = (o?.cy ?: q!!.cy) * size.height
+                val dash = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx())))
+                fun trace(pts: List<Float>, k: Float, a: Float) = drawPath(Path().apply { pts.chunked(2).forEachIndexed { i, (x, y) -> val px = x0 + (x * cos(a) - y * sin(a)) * k; val py = y0 + (x * sin(a) + y * cos(a)) * k; if (i == 0) moveTo(px, py) else lineTo(px, py) } }, Amber.copy(alpha = .8f), style = dash)
+                if (route != null) trace(route.pts, short, 0f)
+                if (now() !in start until end) return@Canvas
+                if (o?.spec?.path != null && !pv.playing && route == null) trace(o.spec.path, o.size * short, o.rot * PI.toFloat() / 180)
+                val cx = x0 + mx * short; val cy = y0 + my * short; val rot = (o?.rot ?: q!!.rot) + mr
                 val (bw, bh) = if (o != null) natural(o) else q!!.box
                 val k = (o?.size ?: q!!.size) * short / 2
                 val hw = bw * k; val hh = bh * k; val a = rot * PI.toFloat() / 180
-                fun pt(x: Float, y: Float) = Offset(cx * size.width + x * cos(a) - y * sin(a), cy * size.height + x * sin(a) + y * cos(a))
+                fun pt(x: Float, y: Float) = Offset(cx + x * cos(a) - y * sin(a), cy + x * sin(a) + y * cos(a))
                 drawPath(Path().apply { val c = listOf(pt(-hw, -hh), pt(hw, -hh), pt(hw, hh), pt(-hw, hh)); moveTo(c[0].x, c[0].y); c.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Amber, style = Stroke(1.5.dp.toPx()))
             }
         }
+        // Lúc vẽ nét thì nhận tay trên cả vùng xem, vì nhiều người bắt đầu từ ngoài mép khung hình
+        if (vm.draw != null) Box(Modifier.fillMaxSize().pointerInput(w) {
+            awaitEachGesture {
+                val d = awaitFirstDown()
+                val fw = w.dp.toPx(); val fh = fw / r
+                val o = Offset((size.width - fw) / 2, (size.height - fh) / 2)
+                trail = listOf(d.position - o)
+                drag(d.id) { c -> trail = trail + c.historical.map { it.position - o } + (c.position - o); c.consume() }
+                val pts = trail; trail = emptyList()
+                vm.finishDraw(pts.flatMap { listOf(it.x, it.y) }, fw, fh)
+            }
+        })
     }
 }
