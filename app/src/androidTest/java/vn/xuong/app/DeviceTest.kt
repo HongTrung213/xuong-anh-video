@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import vn.xuong.app.ai.*
 import vn.xuong.app.core.*
 import vn.xuong.app.gl.Catalog
 import vn.xuong.app.gl.Offscreen
@@ -45,11 +46,16 @@ class DeviceTest {
         assertEquals("không được lật ảnh", src.getPixel(10, 10), same.getPixel(10, 10))
     }
 
+    // Trên máy ảo không có KVM bài này chạy hơn 15 phút.
+    @Test fun removeObject() {
+        val a = img("astronaut.png")
+        val removed = Ops.remove(ctx, Pix(a), Stroke(StrokeKind.REMOVE, "", 0, 46f, 0f, 1f, listOf(420f, 30f, 425f, 100f, 430f, 170f, 430f, 230f)))
+        dump("removed.jpg", removed.bmp)
+    }
+
     @Test fun photoDocument() = runBlocking {
         val a = img("astronaut.png"); val b = img("coffee.png")
-        val mask = Ops.cutPerson(Pix(a)); assertNotNull("không tách được người", mask)
-        val removed = Ops.remove(Pix(a), Stroke(StrokeKind.REMOVE, "", 0, 46f, 0f, 1f, listOf(420f, 30f, 425f, 100f, 430f, 170f, 430f, 230f)))
-        dump("removed.jpg", removed.bmp)
+        val mask = Ops.cutout(ctx, Pix(a), true); assertNotNull("không tách được người", mask)
         val erased = Ops.maskStroke(Pix(b), null, Stroke(StrokeKind.ERASE, "", 0, 90f, .3f, 1f, listOf(50f, 50f, 500f, 350f)))
         val doc = Doc(800, 900, 0xFF203040.toInt(), listOf(
             Layer("nền", Place(400f, 300f, 1.4f), Pix(b), mask = erased, grade = Grade(look = "teal")),
@@ -229,5 +235,58 @@ class DeviceTest {
         val spec = ui { vm.overlay!!.spec!! }; assertEquals(Flow.RUN, spec.flow); assertEquals(146, spec.path!!.size); assertNull(ui { vm.draw })
         ui { vm.draw = VideoVM.Draw.ROUTE; vm.finishDraw((0..40).flatMap { listOf(10f + it * 5, 50f) }, 300f, 200f) }; assertEquals(1f, ui { vm.overlay!!.route!!.pts.let { it[it.size - 2] } }, .02f)
         val id = ui { vm.id }; ui { vm.preview!!.pause() }; vm.autosave(); val p = ui { vm.project }; ui { vm.close() }; assertEquals(p, Projects.get(ctx).loadVideo(id))
+    }
+
+    // --- AI ---
+
+    /** File thử lớn không nằm trong kho mã nguồn: chép sẵn vào files/test, thiếu thì bỏ qua bài thử. */
+    private fun big(n: String): File = File(dir, n).also { org.junit.Assume.assumeTrue("thiếu $n", it.exists()) }
+    private fun side(vararg b: Bitmap): Bitmap { val h = 420; val w = b.map { it.width * h / it.height }; val o = Bitmap.createBitmap(w.sum(), h, Bitmap.Config.ARGB_8888); val c = Canvas(o); c.drawColor(0xFF20C060.toInt()); var x = 0
+        b.forEachIndexed { i, q -> c.drawBitmap(q, null, Rect(x, 0, x + w[i], h), android.graphics.Paint(2)); x += w[i] }; return o }
+    private fun <T> timed(n: String, f: () -> T): T { val t = System.nanoTime(); return f().also { Log.i("XuongTest", "$n: ${(System.nanoTime() - t) / 1_000_000} ms") } }
+
+    /** Máy ảo không có tăng tốc chạy mô hình rất chậm, nên ở đây chỉ gọi mỗi mô hình một lần; chất lượng được xem ở AiTest. */
+    @Test fun modelsRun() {
+        val a = img("astronaut.png"); val f = timed("mặt") { Brain.use(ctx) { Vision.faces(it, a) } }; assertEquals(1, f.size)
+        assertNotNull(timed("người") { Vision.cutout(ctx, a, true) })
+        Ear(ctx).use { e -> assertTrue(timed("lặng") { e.speech(Pcm.read(ctx, Uri.fromFile(big("talk.mp4")), Ear.RATE, 0, 5000), 300) }.also { Log.i("XuongTest", "nói $it") }.isNotEmpty()) }
+    }
+
+    @Test fun earHears() {
+        val pcm = Pcm.read(ctx, Uri.fromFile(big("talk.mp4")), Ear.RATE, 14_400, 19_500); assertEquals(5.1f, pcm.size / 16000f, .15f)
+        val w = Ear(ctx).use { e -> timed("nghe") { e.words(pcm, 0L..5000L, listOf(0L..5000L)) } }; Log.i("XuongTest", w.joinToString(" ") { it.text }); assertTrue(w.size > 8)
+    }
+
+    @Test fun readsVideoAndSound() {
+        val c = Probe.video(ctx, Uri.fromFile(big("canh.mp4"))); val st = Studio(ctx) { }
+        val s = timed("cảnh") { st.scenes(c) }; Log.i("XuongTest", "cảnh $s"); assertEquals(2, s.size); assertTrue(s[0] in 1960..2040 && s[1] in 4360..4440)
+        val got = ArrayList<Long>(); var pic: Bitmap? = null
+        Scan.frames(ctx, Uri.fromFile(big("talk.mp4")), 0, 24_000, 4000, 320) { t, b -> got += t; if (t in 9000..14_000) pic = b; true }
+        Log.i("XuongTest", "khung khóa $got"); assertTrue(got.size in 5..7); assertEquals(320, pic!!.width); dump("doc.jpg", pic!!)
+        val m = big("nhac.m4a"); val b = timed("nhịp") { st.beats(Sound(Uri.fromFile(m).toString(), "", Probe.audioMs(ctx, Uri.fromFile(m)), loop = true), 30_000) }
+        Log.i("XuongTest", "nhịp ${b.take(8)}"); assertTrue(b.size in 55..72); assertTrue(b.take(40).drop(2).all { val k = (it - 250) % 500; k < 60 || k > 440 })
+    }
+
+    @Test fun autoVideo() {
+        val pics = listOf("astronaut.png", "coffee.png").map { n -> val f = asset(n); val b = BitmapFactory.decodeFile(f.path); Clip(Uri.fromFile(f).toString(), true, 3000, b.width, b.height) }
+        val vids = listOf(asset("a.mp4"), big("canh.mp4"), big("talk.mp4")).map { Probe.video(ctx, Uri.fromFile(it)) }
+        val takes = pics.mapIndexed { i, c -> Take(c, i.toLong(), listOf(Moment(0, .7f, .44f, .3f, if (i == 0) .2f else 0f)), .01f, if (i == 0) 1L else -1L) } +
+            vids.mapIndexed { i, c -> Take(c, 10L + i, (0 until c.srcMs step 1000).map { Moment(it, .5f, if (i == 2) .25f + it / 24000f * .5f else .5f, .45f, if (i == 2) .1f else 0f) }, .01f, 0) }
+        val s = Uri.fromFile(big("nhac.m4a")).let { Sound(it.toString(), "nhạc", Probe.audioMs(ctx, it), volume = .8f, loop = true, fade = true) }
+        for (mood in listOf(Mood.FUN, Mood.CINE)) {
+            val p = Project(Aspect.TALL, Director.plan(takes, (250L..12_000L step 500).toList(), mood, 9000, Aspect.TALL, 1, true), sounds = listOf(s)); Log.i("XuongTest", "$mood ${p.durMs} " + p.clips.joinToString { "${it.uri.takeLast(9)} ${it.inMs}-${it.outMs} ${it.fit} ${it.move} ${it.trans}" })
+            val out = File(dir, "auto-$mood.mp4"); runBlocking { withContext(Dispatchers.Main) { Exporter.run(ctx, p, Exporter.Options(240, 10), out) { } } }
+            val r = MediaMetadataRetriever().apply { setDataSource(out.path) }; val d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); assertEquals(p.durMs.toFloat(), d.toFloat(), 400f)
+            dump("auto-$mood.jpg", side(*p.clips.indices.flatMap { i -> listOf(.3f, .85f).map { r.getFrameAtTime((p.startOf(i) + (p.clips[i].durMs * it).toLong()) * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!! } }.toTypedArray())); r.release()
+        }
+    }
+
+    @Test fun cutBackground() {
+        val f = Probe.video(ctx, Uri.fromFile(big("talk.mp4"))); val out = File(dir, "nen.mp4")
+        val p = Project(Aspect.TALL, listOf(f.copy(inMs = 9000, outMs = 9500, fit = Fit.FILL, focus = listOf(9000f, .45f, .5f), cut = Cut.BLUR), Probe.video(ctx, Uri.fromFile(asset("a.mp4"))).copy(outMs = 500, fit = Fit.FILL)),
+            pips = listOf(Pip(f.copy(id = "y", inMs = 3000, outMs = 3500, cut = Cut.REMOVE), 500, cx = .5f, cy = .7f, size = 1.4f)))
+        runBlocking { withContext(Dispatchers.Main) { Exporter.run(ctx, p, Exporter.Options(360, 4), out) { } } }
+        val r = MediaMetadataRetriever().apply { setDataSource(out.path) }
+        dump("nen.jpg", side(*listOf(0L, 250, 500, 750).map { r.getFrameAtTime(it * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!! }.toTypedArray())); r.release()
     }
 }

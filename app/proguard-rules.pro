@@ -1,7 +1,6 @@
 -keepattributes *Annotation*, InnerClasses
 -dontwarn org.checkerframework.**
 
-# ML Kit tìm các bộ phận của nó qua tên lớp trong manifest và tạo bằng hàm dựng rỗng.
--keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
--keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_** { *; }
+# Thư viện C++ của ONNX Runtime và bộ nghe tiếng nói gọi ngược vào Java theo tên.
+-keep class ai.onnxruntime.** { *; }
+-keepclasseswithmembernames class vn.xuong.app.ai.** { native <methods>; }

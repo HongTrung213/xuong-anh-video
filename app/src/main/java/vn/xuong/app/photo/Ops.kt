@@ -1,10 +1,9 @@
 package vn.xuong.app.photo
 
+import android.content.Context
 import android.graphics.*
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.segmentation.Segmentation
-import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import android.util.Log
+import vn.xuong.app.ai.Vision
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -73,46 +72,43 @@ object Ops {
         return Pix(m)
     }
 
-    /** Tìm người trong ảnh, giữ người và ẩn nền. Trả về null nếu không thấy ai. */
-    fun cutPerson(p: Pix): Pix? {
-        val k = min(1f, 1024f / max(p.bmp.width, p.bmp.height))
-        val small = Bitmap.createScaledBitmap(p.bmp, max(1, (p.bmp.width * k).roundToInt()), max(1, (p.bmp.height * k).roundToInt()), true).copy(Bitmap.Config.ARGB_8888, false)
-        val seg = Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build())
-        try {
-            val r = Tasks.await(seg.process(InputImage.fromBitmap(small, 0)))
-            val w = r.width; val h = r.height
-            val buf = r.buffer.apply { rewind() }
-            val px = IntArray(w * h)
-            var sum = 0f
-            for (i in px.indices) { val a = ((buf.getFloat() - .35f) / .4f).coerceIn(0f, 1f); sum += a; px[i] = (a * 255).toInt() shl 24 }
-            if (sum < w * h * .01f) return null
-            val a = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }
-            val m = freshMask(p, 0)
-            Canvas(m).drawBitmap(a, null, Rect(0, 0, m.width, m.height), Paint(Paint.FILTER_BITMAP_FLAG))
-            return Pix(m)
-        } finally { seg.close() }
+    /** Giữ người, hoặc vật nổi bật nhất nếu [person] là false, và ẩn nền. Trả về null nếu không tìm thấy. */
+    fun cutout(ctx: Context, p: Pix, person: Boolean): Pix? {
+        val a = Vision.cutout(ctx, p.bmp, person) ?: return null
+        val m = freshMask(p, 0)
+        Canvas(m).drawBitmap(a, null, Rect(0, 0, m.width, m.height), Paint(Paint.FILTER_BITMAP_FLAG))
+        return Pix(m)
     }
 
-    /** Xóa vật thể dưới nét cọ và lấp lại bằng phần xung quanh. */
-    fun remove(p: Pix, s: Stroke): Pix {
+    /** Xóa vật thể dưới nét cọ. Mô hình vẽ lại phần nền; nếu mô hình không chạy được thì chép mảnh giống nhất ở xung quanh. */
+    fun remove(ctx: Context, p: Pix, s: Stroke, ai: Boolean = true): Pix {
         val path = strokePath(s.pts)
         val b = RectF().also { path.computeBounds(it, true) }
         b.inset(-s.size / 2, -s.size / 2)
         val grow = max(b.width(), b.height()) * .8f + 24
         val r = Rect(max(0, (b.left - grow).toInt()), max(0, (b.top - grow).toInt()), min(p.bmp.width, ceil(b.right + grow).toInt()), min(p.bmp.height, ceil(b.bottom + grow).toInt()))
         if (r.width() < 16 || r.height() < 16) return p
-        val k = min(1f, 460f / max(r.width(), r.height()))
+        val k = min(1f, (if (ai) 768f else 460f) / max(r.width(), r.height()))
         val w = max(16, (r.width() * k).roundToInt()); val h = max(16, (r.height() * k).roundToInt())
         val part = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         Canvas(part).drawBitmap(p.bmp, r, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
         val mk = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val solid = Stroke(StrokeKind.REMOVE, "", Color.BLACK, s.size * 1.06f, 0f, 1f, s.pts)
+        val solid = Stroke(StrokeKind.REMOVE, "", Color.BLACK, s.size * 1.1f, 0f, 1f, s.pts)
         Canvas(mk).apply { scale(w / r.width().toFloat(), h / r.height().toFloat()); translate(-r.left.toFloat(), -r.top.toFloat()); drawPath(path, strokePaint(solid)) }
+        if (ai) try {
+            val solidPart = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(Color.WHITE); drawBitmap(part, 0f, 0f, null) } }
+            return stitch(p, s, path, solid, r, Vision.fill(ctx, solidPart, mk))
+        } catch (e: Exception) { Log.w("Xuong", "Không chạy được mô hình xóa vật", e); return remove(ctx, p, s, false) }
         val px = IntArray(w * h).also { part.getPixels(it, 0, w, 0, 0, w, h) }
         val mp = IntArray(w * h).also { mk.getPixels(it, 0, w, 0, 0, w, h) }
         Inpaint.fill(px, BooleanArray(w * h) { mp[it] ushr 24 > 40 }, w, h)
         for (i in px.indices) if (mp[i] ushr 24 <= 40) px[i] = px[i] or -0x1000000
         part.setPixels(px, 0, w, 0, 0, w, h)
+        return stitch(p, s, path, solid, r, part)
+    }
+
+    /** Dán phần vừa lấp vào đúng chỗ nét cọ, viền mềm. */
+    private fun stitch(p: Pix, s: Stroke, path: Path, solid: Stroke, r: Rect, part: Bitmap): Pix {
         val out = p.bmp.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(out)
         c.saveLayer(RectF(r), null)

@@ -57,7 +57,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class Tool { NONE, CROP, ADJUST, LOOK, FX, TEXT, STICKER, BRUSH, CUT, REMOVE, LAYERS }
+private enum class Tool { NONE, CROP, ADJUST, LOOK, FX, TEXT, STICKER, BRUSH, CUT, REMOVE, LAYERS, AI, SKIN }
 private enum class CutMode(val label: String) { ERASE("Tẩy"), RESTORE("Khôi phục"), WAND("Đũa thần") }
 
 private class Look(val scale: Float, val ox: Float, val oy: Float) {
@@ -89,7 +89,7 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
     LaunchedEffect(vm.doc) { delay(4000); vm.autosave() }
     fun exit() { scope.launch { vm.autosave(); vm.close(); onExit() } }
     LaunchedEffect(tool, vm.selected) { if (tool != Tool.TEXT) vm.draw = false }
-    BackHandler { when { vm.busy != null -> {}; vm.draw -> vm.draw = false; tool == Tool.CROP -> endCrop(); tool != Tool.NONE -> tool = Tool.NONE; else -> exit() } }
+    BackHandler { when { vm.busy != null -> if (vm.progress != null) vm.cancelWork(); vm.draw -> vm.draw = false; tool == Tool.CROP -> endCrop(); tool != Tool.NONE -> tool = Tool.NONE; else -> exit() } }
 
     fun focusPix() { if (vm.current == null) vm.selected = doc?.layers?.lastOrNull { it.pix != null && !it.paint }?.id ?: doc?.layers?.lastOrNull()?.id }
     fun open(t: Tool) {
@@ -125,6 +125,7 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                 Tool.NONE -> {
                     if (cur != null && !cur.locked) QuickBar(vm, cur) { vm.openPath = false; tool = Tool.TEXT }
                     LazyRow(Modifier.fillMaxWidth().background(Panel).padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        item { ToolButton(Icons.Outlined.AutoFixHigh, "Tự động", enabled = doc != null) { tool = Tool.AI } }
                         item { ToolButton(Icons.Outlined.Crop, "Cắt xoay", enabled = doc != null) { open(Tool.CROP) } }
                         item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc", enabled = doc != null) { open(Tool.LOOK) } }
                         item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng", enabled = doc != null) { open(Tool.FX) } }
@@ -134,9 +135,21 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                         item { ToolButton(Icons.Outlined.EmojiEmotions, "Nhãn dán", enabled = doc != null) { tool = Tool.STICKER } }
                         item { ToolButton(Icons.Outlined.AddPhotoAlternate, "Thêm ảnh", enabled = doc != null) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
                         item { ToolButton(Icons.Outlined.ContentCut, "Tách nền", enabled = doc != null) { open(Tool.CUT) } }
-                        item { ToolButton(Icons.Outlined.HideImage, "Xóa vật thể", enabled = doc != null) { open(Tool.REMOVE) } }
+                        item { ToolButton(Icons.Outlined.HideImage, "Xóa vật", enabled = doc != null) { open(Tool.REMOVE) } }
                         item { ToolButton(Icons.Outlined.Brush, "Cọ vẽ", enabled = doc != null) { tool = Tool.BRUSH } }
                     }
+                }
+                Tool.AI -> PanelBox("Tự động", { tool = Tool.NONE }) { JobList(listOf(
+                    Job(Icons.Outlined.AutoFixHigh, "Tự chỉnh", "Cân sáng và màu, sửa lại được trong Chỉnh màu") { tool = Tool.NONE; vm.autoTone() },
+                    Job(Icons.Outlined.Face, "Mịn da", "Chỉ làm mịn vùng mặt, giữ mắt, môi và tóc") { focusPix(); tool = Tool.SKIN },
+                    Job(Icons.Outlined.ZoomIn, "Làm nét, phóng 2 lần", "Làm rõ ảnh nhỏ hoặc hơi mờ. Ảnh lớn có thể mất vài phút.") { tool = Tool.NONE; vm.sharpen() },
+                    Job(Icons.Outlined.ContentCut, "Tách nền", "Giữ người hoặc bất kỳ vật nào, bỏ phần nền") { open(Tool.CUT) },
+                    Job(Icons.Outlined.HideImage, "Xóa vật", "Tô lên thứ muốn bỏ, máy vẽ lại phần nền phía sau") { open(Tool.REMOVE) },
+                )) }
+                Tool.SKIN -> PanelBox("Mịn da", { tool = Tool.NONE }) {
+                    var v by remember(cur?.pix?.id) { mutableFloatStateOf(vm.skin) }
+                    Slide("Mức mịn", v, reset = 0f, onEnd = { vm.smoothSkin(v) }) { v = it }
+                    Chips(listOf("Tắt" to 0f, "Nhẹ" to .35f, "Vừa" to .6f, "Nhiều" to .9f), { it.first }, { it.second == vm.skin }, Modifier.padding(vertical = 8.dp)) { vm.smoothSkin(it.second) }
                 }
                 Tool.ADJUST -> PanelBox("Chỉnh màu · $sub", { tool = Tool.NONE }, { if (cur?.grade?.adj?.isNotEmpty() == true) TextButton({ vm.editLayer { it.copy(grade = it.grade.copy(adj = emptyMap())) } }) { Text("Đặt lại") } }) { if (cur != null) AdjustPanel(cur.grade) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
                 Tool.LOOK -> PanelBox("Bộ lọc · $sub", { tool = Tool.NONE }) { if (cur != null) LookPanel(ctx, cur.grade, src, srcKey) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
@@ -151,16 +164,17 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                 }
                 Tool.CUT -> PanelBox("Tách nền · $sub", { tool = Tool.NONE }, { if (cur?.mask != null) TextButton({ vm.clearMask() }) { Text("Đặt lại") } }) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({ vm.cutPerson() }, Modifier.weight(1f)) { Text("Tự tách người") }
-                        FilledTonalButton({ vm.portrait() }, Modifier.weight(1f)) { Text("Làm mờ nền") }
+                        Button({ vm.cutSubject() }, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Tự tách nền", maxLines = 1) }
+                        FilledTonalButton({ vm.cutPerson() }, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Chỉ giữ người", maxLines = 1) }
+                        FilledTonalButton({ vm.portrait() }, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Làm mờ nền", maxLines = 1) }
                     }
                     Chips(CutMode.entries, { it.label }, { it == cut }, Modifier.padding(vertical = 8.dp)) { cut = it }
                     if (cut == CutMode.WAND) { Text("Chạm vào vùng màu muốn xóa", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp)); Slide("Độ rộng màu", tol, .02f.. .5f, .12f) { tol = it } }
                     else { Slide("Cỡ cọ", size, 2f..90f, 24f, { "${it.roundToInt()}" }) { size = it }; Slide("Độ mềm", soft, reset = .2f) { soft = it } }
                     if (cur?.mask != null) TextButton({ vm.invertMask() }, Modifier.padding(horizontal = 8.dp)) { Text("Đảo ngược vùng đã tách") }
                 }
-                Tool.REMOVE -> PanelBox("Xóa vật thể · $sub", { tool = Tool.NONE }) {
-                    Text("Tô kín vật muốn xóa rồi nhấc tay. Vật nhỏ trên nền đều cho kết quả đẹp nhất.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                Tool.REMOVE -> PanelBox("Xóa vật · $sub", { tool = Tool.NONE }) {
+                    Text("Tô kín vật muốn xóa, cả bóng của nó, rồi nhấc tay.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
                     Slide("Cỡ cọ", size, 2f..90f, 24f, { "${it.roundToInt()}" }, Modifier.padding(top = 8.dp)) { size = it }
                 }
                 Tool.LAYERS -> LayersPanel(vm) { tool = Tool.NONE }
@@ -181,7 +195,7 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                 }
             }
         }
-        vm.busy?.let { Busy(it) }
+        vm.busy?.let { b -> Busy(b, vm.progress, if (vm.progress != null) ({ vm.cancelWork() }) else null) }
     }
 
     if (saveAsk) ModalBottomSheet({ saveAsk = false }, containerColor = Panel) {

@@ -20,20 +20,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import vn.xuong.app.ai.Brain
+import vn.xuong.app.ai.Tone
 import vn.xuong.app.core.Flow
 import vn.xuong.app.core.Media
 import vn.xuong.app.core.Projects
 import vn.xuong.app.core.Route
 import vn.xuong.app.core.Sketch
 import vn.xuong.app.core.TextSpec
+import vn.xuong.app.core.textPresets
 import vn.xuong.app.core.writeSafely
 import vn.xuong.app.photo.newId
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -98,8 +103,15 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     private fun work(label: String, f: suspend () -> Unit) {
         if (busy != null) return
         busy = label
-        viewModelScope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("$label không thành công", e) } finally { busy = null } }
+        workJob = viewModelScope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("$label không thành công", e) } finally { busy = null; progress = null; workJob = null } }
     }
+    private var workJob: Job? = null
+    /** Tiến độ của việc đang làm; null là việc ngắn, không đo được. Chỉ việc có tiến độ mới hủy được. */
+    var progress by mutableStateOf<Float?>(null); private set
+    fun cancelWork() { workJob?.cancel(); if (project == null) message = "Đã dừng" }
+
+    /** Chạy một việc phân tích lâu ở luồng nền, có thanh tiến độ và nút hủy. */
+    private suspend fun <T> study(f: (Studio) -> T): T { progress = 0f; preview?.pause(); return withContext(Dispatchers.Default) { val me = coroutineContext; f(Studio(ctx) { me.ensureActive(); if (it >= 0) progress = it }) } }
 
     private fun begin(pid: String, p: Project) {
         id = pid; undo = emptyList(); redo = emptyList(); lastKey = ""
@@ -144,7 +156,7 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     } }
 
     fun close() {
-        stopVoice(false); draw = null
+        stopVoice(false); draw = null; auto = null
         preview?.release(); preview = null; project = null; undo = emptyList(); redo = emptyList(); saved = null
         thumbs.clear(); asked.evictAll(); waves.clear()
         viewModelScope.launch(thumbThread) { reader?.second?.release(); reader = null }
@@ -160,6 +172,104 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
             p.clips.firstOrNull()?.let { frameOf(it, it.inMs, 360) }?.let { store.saveThumb(store.dir(true, i), it) }
         } } } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("Không lưu được bản nháp", e) }
     }
+
+    // --- tự động ---
+
+    private class Auto(val takes: List<Take>, val beats: List<Long>, val sound: Sound?, val mood: Mood, val lenMs: Long, val aspect: Aspect, val seed: Int) {
+        fun again() = Auto(takes, beats, sound, mood, lenMs, aspect, seed + 1)
+        fun project(): Project {
+            val c = Director.plan(takes, beats, mood, lenMs, aspect, seed, sound != null); val len = c.sumOf { it.durMs }
+            return Project(aspect, c, sounds = listOfNotNull(sound?.let { if (it.srcMs > len) it.copy(outMs = len, loop = false) else it.copy(loop = true) }))
+        }
+    }
+    private var auto by mutableStateOf<Auto?>(null)
+    /** Bản dựng tự động vừa rồi còn dựng lại kiểu khác được, vì kết quả phân tích vẫn còn. */
+    val canRemake get() = auto != null
+
+    /** Tự làm video từ [uris]. [lenMs] bằng 0 nghĩa là dài bằng bài nhạc. */
+    fun autoMake(uris: List<Uri>, music: Uri?, mood: Mood, lenMs: Long, aspect: Aspect) { close(); id = newId(); work("Đang xem ảnh và video, chọn cảnh đẹp") {
+        val got = read(uris)
+        if (got.isEmpty()) return@work
+        val s = music?.let { u -> withContext(Dispatchers.IO) { val k = Media.keep(ctx, u, dir()); val ms = Probe.audioMs(ctx, k); if (ms > 1000) Sound(k.toString(), Media.nameOf(ctx, u).substringBeforeLast('.'), ms, volume = .85f, fade = true) else null } }
+        if (music != null && s == null) message = "Không đọc được bài nhạc nên video chưa có nhạc"
+        val len = if (lenMs > 0) lenMs else min(s?.srcMs ?: 30_000, 5 * 60_000)
+        val a = study { st ->
+            // File không đọc được đã bị bỏ, nên chỉ tra giờ chụp khi hai danh sách khớp nhau
+            val takes = st.survey(got, if (got.size == uris.size) uris else emptyList())
+            Auto(takes, s?.let { runCatching { st.beats(it.copy(loop = true), len) }.getOrElse { e -> if (e is CancellationException) throw e; Log.w("Xuong", "beats", e); emptyList() } } ?: emptyList(), s, mood, len, aspect, 0)
+        }
+        val p = a.project()
+        if (p.clips.isEmpty()) { message = "Không dựng được video từ các file đã chọn"; return@work }
+        begin(id, p); auto = a; preview?.play()
+        if (p.durMs < len * .8f) message = "Nguồn chỉ đủ cho ${p.durMs / 1000} giây. Chọn thêm ảnh hoặc video để dài hơn."
+    } }
+
+    /** Dựng lại từ cùng nguồn với cách chọn cảnh, chuyển cảnh và màu khác. Hoàn tác được. */
+    fun remake() { val a = auto?.again() ?: return; auto = a; preview?.pause(); pick(); edit { a.project() }; preview?.let { it.seek(0); it.play() } }
+
+    fun autoTone(all: Boolean) = work("Đang tự chỉnh màu") {
+        val p = project ?: return@work; val list = if (all) p.clips else listOfNotNull(target())
+        // Các đoạn cắt từ một file dùng chung một mức chỉnh để màu không nhảy giữa các đoạn
+        val got = study { st -> val seen = HashMap<String, Map<vn.xuong.app.core.Adj, Float>>(); Brain.use(ctx) { ai -> list.mapIndexed { i, c -> st.report(i / list.size.toFloat()); c.id to if (all) seen.getOrPut(c.uri) { st.tone(ai, c) } else st.tone(ai, c) }.toMap() } }
+        edit { q -> got.entries.fold(q) { x, (k, v) -> x.update(k) { it.copy(grade = Tone.put(it.grade, v)) } } }
+        if (got.values.all { it.isEmpty() }) message = "Màu đã ổn, không cần chỉnh gì thêm"
+    }
+
+    fun cutScenes() = work("Đang tìm chỗ đổi cảnh") {
+        val p = project ?: return@work; val list = (clip?.let { listOf(it) } ?: p.clips).filter { !it.image }
+        if (list.isEmpty()) { message = "Chọn một clip video trước đã"; return@work }
+        val got = study { st -> list.associate { it.id to st.scenes(it) } }; val n = got.values.sumOf { it.size }
+        if (n == 0) { message = "Không thấy chỗ đổi cảnh nào"; return@work }
+        edit { q -> list.fold(q) { x, c -> val t = listOf(c.inMs) + got.getValue(c.id) + c.outMs; Director.carve(x, c.id, t.zipWithNext { a, b -> a..b }) } }
+        message = "Đã tách thành ${n + list.size} cảnh"
+    }
+
+    fun cutSilence() = work("Đang nghe để tìm khoảng lặng") {
+        val p = project ?: return@work; val list = (clip?.let { listOf(it) } ?: p.clips).filter { it.audio && !it.image }
+        if (list.isEmpty()) { message = "Không có clip nào có tiếng"; return@work }
+        val got = study { st -> list.mapIndexed { i, c -> st.report(i / list.size.toFloat()); c.id to st.talk(c) }.toMap() }
+        if (got.values.all { it.isEmpty() }) { message = "Không nghe thấy tiếng nói trong clip nên chưa cắt gì"; return@work }
+        val old = p.durMs; edit { q -> list.fold(q) { x, c -> Director.carve(x, c.id, got.getValue(c.id)) } }
+        val cut = old - (project?.durMs ?: old)
+        message = if (cut < 300) "Clip nói liền mạch, không có khoảng lặng nào đáng cắt" else "Đã bỏ %.1f giây lặng".format(java.util.Locale("vi"), cut / 1000f)
+    }
+
+    fun cutToBeat() = work("Đang tìm nhịp nhạc") {
+        val p = project ?: return@work; val s = sound ?: p.sounds.maxByOrNull { it.len(p.durMs) }
+        if (s == null) { message = "Thêm một bài nhạc trước đã"; return@work }
+        if (p.clips.size < 2) { message = "Cần ít nhất hai clip để dời chỗ nối theo nhịp"; return@work }
+        val b = study { it.beats(s, p.durMs) }
+        if (b.isEmpty()) { message = "Bài này không có nhịp rõ"; return@work }
+        edit { Director.snap(it, b) }; message = "Các chỗ nối đã rơi đúng nhịp nhạc"
+    }
+
+    fun followFace() = work("Đang tìm khuôn mặt") {
+        val p = project ?: return@work; val list = clip?.let { listOf(it) } ?: p.clips
+        val got = study { st -> list.mapIndexed { i, c -> st.report(i / list.size.toFloat()); c.id to st.track(c) }.toMap() }.filterValues { it.isNotEmpty() }
+        if (got.isEmpty()) { message = "Không thấy khuôn mặt nào trong clip"; return@work }
+        // Đang để khung gốc thì chuyển sang khung dọc, vì không cắt bớt hình thì chẳng có gì để căn
+        edit { q -> got.entries.fold(if (q.aspect == Aspect.ORIGINAL) q.copy(aspect = Aspect.TALL) else q) { x, (k, f) -> x.update(k) { it.copy(focus = f, fit = Fit.FILL, panX = 0f, panY = 0f) } } }
+    }
+
+    /** Nghe tiếng của clip chính và các đoạn thu âm rồi tạo từng dòng chữ sửa được. Chạy lại thì thay các dòng cũ. */
+    fun captions() = work("Đang nghe và chép lời") {
+        val p = project ?: return@work
+        val from = p.clips.mapIndexedNotNull { i, c -> if (c.audio && !c.image && c.volume > 0) Studio.Voiced(c.uri, c.inMs, c.outMs, p.startOf(i), c.speed) else null } +
+            p.sounds.filter { it.name.startsWith("Giọng đọc") }.map { Studio.Voiced(it.uri, it.inMs, it.outMs, it.startMs, it.speed) }
+        if (from.isEmpty()) { message = "Không có clip hay giọng đọc nào có tiếng"; return@work }
+        val (w, h) = p.outSize(640); val tall = h > w
+        val got = study { it.captions(from, p.durMs, if (tall) 26 else 42) }
+        if (got.isEmpty()) { message = "Không nghe thấy tiếng nói nào"; return@work }
+        val look = textPresets[2].spec
+        edit { q -> q.copy(overlays = q.overlays.filter { !it.id.startsWith(CAPTION) } + got.map { Overlay(spec = look.copy(text = it.text), size = if (tall) .062f else .06f, cy = if (tall) .8f else .88f, startMs = it.startMs, endMs = it.endMs, id = CAPTION + newId()) }) }
+        message = "Đã thêm ${got.size} dòng phụ đề. Máy có thể nghe nhầm tên riêng và chỗ ồn, bạn nên xem lại từng dòng."
+    }
+    val hasCaptions get() = project?.overlays?.any { it.id.startsWith(CAPTION) } == true
+    /** Đổi cỡ, màu, vị trí của dòng đang chọn cho cả loạt phụ đề. */
+    fun captionStyle() { val o = overlay ?: return; val s = o.spec ?: return
+        edit { p -> p.copy(overlays = p.overlays.map { if (it.id.startsWith(CAPTION)) it.copy(spec = s.copy(text = it.spec?.text ?: ""), size = o.size, cx = o.cx, cy = o.cy, rot = o.rot, opacity = o.opacity, anim = o.anim) else it }) } }
+    val captionPicked get() = overlayId?.startsWith(CAPTION) == true
+    fun dropCaptions() { pick(); edit { p -> p.copy(overlays = p.overlays.filter { !it.id.startsWith(CAPTION) }) } }
 
     fun edit(key: String = "", f: (Project) -> Project) {
         val p = project ?: return
@@ -470,5 +580,5 @@ class VideoVM(app: Application) : AndroidViewModel(app) {
     }
     fun cancelExport() { exportJob?.cancel() }
 
-    companion object { const val THUMB_STEP = 2000L }
+    companion object { const val THUMB_STEP = 2000L; private const val CAPTION = "sub-" }
 }

@@ -52,13 +52,21 @@ import vn.xuong.app.core.palette
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun Home(drafts: List<Draft>, onVideo: () -> Unit, onPhoto: () -> Unit, onCollage: () -> Unit, onBlank: (Int, Int, Int) -> Unit, onOpen: (Draft) -> Unit, onDelete: (Draft) -> Unit) {
+fun Home(drafts: List<Draft>, onAuto: () -> Unit, onVideo: () -> Unit, onPhoto: () -> Unit, onCollage: () -> Unit, onBlank: (Int, Int, Int) -> Unit, onOpen: (Draft) -> Unit, onDelete: (Draft) -> Unit) {
     var blank by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Draft?>(null) }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize().background(Ink).systemBarsPadding(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) { Text("Xưởng", fontWeight = FontWeight.Black, fontSize = 32.sp, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) }
         item { Entry("Dựng video", "Cắt ghép, nhạc, chữ", Icons.Outlined.Movie, Amber, onVideo) }
         item { Entry("Sửa ảnh", "Lớp, hiệu ứng, xóa nền", Icons.Outlined.Image, Jade, onPhoto) }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Surface(onAuto, shape = RoundedCornerShape(18.dp), color = Raised, contentColor = Paper) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AutoFixHigh, null, tint = Amber, modifier = Modifier.size(34.dp))
+                    Column(Modifier.padding(start = 14.dp)) { Text("Tự làm video", fontWeight = FontWeight.Black, fontSize = 18.sp); Text("Chọn ảnh, video và nhạc, máy tự chọn cảnh và ghép", color = Dim, fontSize = 13.sp) }
+                }
+            }
+        }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Surface(onCollage, shape = RoundedCornerShape(14.dp), color = Panel) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.GridView, null, tint = Dim); Text("Ghép nhiều ảnh vào một khung", Modifier.padding(start = 12.dp), fontSize = 15.sp) }

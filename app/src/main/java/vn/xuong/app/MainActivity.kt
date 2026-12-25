@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private val photo: PhotoVM by viewModels()
     private val video: VideoVM by viewModels()
     private var page by mutableStateOf(Page.HOME)
+    private var auto by mutableStateOf(emptyList<Uri>())
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -44,11 +45,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(page, round) { if (page == Page.HOME) drafts = withContext(Dispatchers.IO) { store.list() } }
                 val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { if (it.isNotEmpty()) { page = Page.VIDEO; video.create(it) } }
                 val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) { page = Page.PHOTO; photo.openPhoto(it) } }
+                val pickAuto = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(60)) { auto = it }
+                if (auto.isNotEmpty()) AutoSheet(auto, { auto = emptyList() }) { music, mood, len, a -> val u = auto; auto = emptyList(); page = Page.VIDEO; video.autoMake(u, music, mood, len, a) }
                 var pics by remember { mutableStateOf(emptyList<Uri>()) }
                 val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Collage.MAX)) { if (it.size == 1) { page = Page.PHOTO; photo.openPhoto(it[0]) } else pics = it }
                 if (pics.isNotEmpty()) CollageSheet(pics, { pics = emptyList() }) { cells, w, h, gap, c -> val u = pics; pics = emptyList(); page = Page.PHOTO; photo.collage(u, cells, w, h, gap, c) }
                 when (page) {
                     Page.HOME -> Home(drafts,
+                        { pickAuto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         { pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -64,15 +68,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); receive(intent) }
 
-    /** Nhận ảnh hoặc video được chia sẻ từ app khác. */
+    /** Nhận ảnh hoặc video được chia sẻ từ app khác. Nhiều file cùng lúc thì mở Tự làm video. */
     private fun receive(i: Intent?) {
-        if (i?.action != Intent.ACTION_SEND) return
-        @Suppress("DEPRECATION") val u = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
-        if (u.scheme != "content") return
-        val isVideo = i.type?.startsWith("video/") == true
+        @Suppress("DEPRECATION") val all = when (i?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().filterNotNull()
+            else -> return
+        }.filter { it.scheme == "content" }.take(60)
         lifecycleScope.launch {
+            val got = withContext(Dispatchers.IO) { all.map { it to (runCatching { contentResolver.getType(it) }.getOrNull() ?: i.type ?: "") } }.filter { it.second.startsWith("image/") || it.second.startsWith("video/") }
+            val (u, kind) = got.firstOrNull() ?: return@launch
             photo.autosave(); video.autosave(); photo.close(); video.close()
-            if (isVideo) { page = Page.VIDEO; video.create(listOf(u)) } else { page = Page.PHOTO; photo.openPhoto(u) }
+            when {
+                got.size > 1 -> { page = Page.HOME; auto = got.map { it.first } }
+                kind.startsWith("video/") -> { page = Page.VIDEO; video.create(listOf(u)) }
+                else -> { page = Page.PHOTO; photo.openPhoto(u) }
+            }
         }
     }
 

@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import vn.xuong.app.ai.Brain
+import vn.xuong.app.ai.Tone
+import vn.xuong.app.ai.Vision
 import vn.xuong.app.core.*
 import kotlin.math.max
 import kotlin.math.min
@@ -81,9 +84,12 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
         if (busy != null) return
         busy = label
         viewModelScope.launch {
-            try { f() } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("$label không thành công", e) } finally { busy = null }
+            try { f() } catch (e: CancellationException) { throw e } catch (e: Throwable) { report("$label không thành công", e) } finally { busy = null; progress = null; stop = false }
         }
     }
+    var progress by mutableStateOf<Float?>(null); private set
+    @Volatile private var stop = false
+    fun cancelWork() { stop = true }
 
     // --- mở và lưu nháp ---
 
@@ -121,7 +127,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
 
     fun openDraft(draftId: String) { close(); work("Mở bản nháp") { val d = withContext(Dispatchers.IO) { store.loadPhoto(draftId) }; begin(draftId, d) } }
 
-    fun close() { draw = false; doc = null; preview = null; draft = null; live = null; undo = emptyList(); redo = emptyList(); selected = null; saved = null }
+    fun close() { draw = false; skins.clear(); doc = null; preview = null; draft = null; live = null; undo = emptyList(); redo = emptyList(); selected = null; saved = null }
 
     /** Tự lưu khi rời màn hình. Các lần lưu nối đuôi nhau, không ghi chồng. */
     suspend fun autosave() {
@@ -231,7 +237,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
                         when (s.kind) {
                             StrokeKind.PAINT -> Ops.paint(p, s) to l.mask
                             StrokeKind.ERASE, StrokeKind.RESTORE -> p to Ops.maskStroke(p, l.mask, s)
-                            StrokeKind.REMOVE -> Ops.remove(p, s) to l.mask
+                            StrokeKind.REMOVE -> Ops.remove(ctx, p, s) to l.mask
                         }
                     }
                     edit { d -> d.update(l.id) { it.copy(pix = r.first, mask = r.second) } }
@@ -243,16 +249,56 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun maskWork(label: String, f: (Layer, Pix) -> Pix?) {
+    private fun maskWork(label: String, none: String = "", f: (Layer, Pix) -> Pix?) {
         val l = current ?: return
         val p = l.pix ?: run { message = "Chọn một lớp ảnh trước đã"; return }
         work(label) {
             val m = withContext(Dispatchers.Default) { f(l, p) }
-            if (m == null) message = "Không tìm thấy người trong ảnh. Hãy dùng Đũa thần hoặc Tẩy." else editLayer { it.copy(mask = m) }
+            if (m == null) message = none else editLayer { it.copy(mask = m) }
         }
     }
 
-    fun cutPerson() = maskWork("Tách người") { _, p -> Ops.cutPerson(p) }
+    fun cutPerson() = maskWork("Đang tách người", "Không tìm thấy người trong ảnh. Hãy thử Tự tách nền, Đũa thần hoặc Tẩy.") { _, p -> Ops.cutout(ctx, p, true) }
+    fun cutSubject() = maskWork("Đang tách nền", "Không thấy vật nào nổi bật trong ảnh. Hãy dùng Đũa thần hoặc Tẩy.") { _, p -> Ops.cutout(ctx, p, false) }
+
+    // --- tự động ---
+
+    private fun picture(): Pair<Layer, Pix>? { val l = current?.takeIf { it.pix != null } ?: doc?.layers?.lastOrNull { it.pix != null && !it.paint }; val p = l?.pix; if (l == null || p == null) { message = "Hãy mở hoặc thêm một ảnh trước"; return null }; selected = l.id; return l to p }
+
+    fun autoTone() { val (l, p) = picture() ?: return; work("Đang tự chỉnh") {
+        val t = withContext(Dispatchers.Default) { Brain.use(ctx) { Vision.tone(ctx, it, p.bmp) } }
+        edit { d -> d.update(l.id) { it.copy(grade = Tone.put(it.grade, t)) } }
+        if (t.isEmpty()) message = "Màu đã ổn, không cần chỉnh gì thêm"
+    } }
+
+    /** Làm nét và phóng gấp đôi. Ảnh nền của khung thì cả khung lớn theo để không mất chi tiết vừa có. */
+    fun sharpen() { val (l, p) = picture() ?: return
+        val (w, h) = Vision.sharpSize(p.bmp.width, p.bmp.height, maxSide)
+        work("Đang làm nét. Ảnh lớn có thể mất vài phút.") {
+            progress = 0f
+            val b = withContext(Dispatchers.Default) { Vision.sharpen(ctx, p.bmp, w, h) { progress = it; !stop } } ?: return@work
+            val k = w / p.bmp.width.toFloat()
+            edit { d ->
+                val grow = if (l.locked && k > 1.01f) min(k, maxSide / max(d.w, d.h).toFloat()).coerceAtLeast(1f) else 1f
+                val g = d.copy(w = (d.w * grow).roundToInt(), h = (d.h * grow).roundToInt(), layers = d.layers.map { it.copy(at = it.at.copy(cx = it.at.cx * grow, cy = it.at.cy * grow, scale = it.at.scale * grow)) })
+                g.update(l.id) { it.copy(pix = Pix(b), at = it.at.copy(scale = it.at.scale / k)) }
+            }
+        }
+    }
+
+    /** Ảnh trước khi làm mịn, để kéo thanh nhiều lần vẫn tính từ bản đầu. */
+    private class Skin(val base: Pix, val last: Pix, val amount: Float)
+    private val skins = HashMap<String, Skin>()
+    val skin: Float get() { val l = current ?: return 0f; return skins[l.id]?.takeIf { it.last == l.pix }?.amount ?: 0f }
+
+    fun smoothSkin(v: Float) { val (l, p) = picture() ?: return; val base = skins[l.id]?.takeIf { it.last == p }?.base ?: p
+        work("Đang làm mịn da") {
+            val b = if (v <= 0) base else withContext(Dispatchers.Default) {
+                val f = Brain.use(ctx) { Vision.faces(it, base.bmp) }; if (f.isEmpty()) null else Pix(Vision.smooth(base.bmp, f, v)) }
+            if (b == null) { message = "Không thấy khuôn mặt nào trong ảnh"; return@work }
+            skins[l.id] = Skin(base, b, v); edit { d -> d.update(l.id) { it.copy(pix = b) } }
+        }
+    }
     fun wand(x: Float, y: Float, tol: Float) = maskWork("Đũa thần") { l, p ->
         val (px, py) = l.at.toLayer(x, y, p.bmp.width.toFloat(), p.bmp.height.toFloat())
         if (px < 0 || py < 0 || px >= p.bmp.width || py >= p.bmp.height) l.mask ?: Pix(Ops.freshMask(p)) else Ops.wand(p, l.mask, px, py, tol)
@@ -265,7 +311,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
         val l = current ?: return
         val p = l.pix ?: run { message = "Chọn một lớp ảnh trước đã"; return }
         work("Làm mờ nền") {
-            val m = withContext(Dispatchers.Default) { Ops.cutPerson(p) }
+            val m = withContext(Dispatchers.Default) { Ops.cutout(ctx, p, true) }
             if (m == null) { message = "Không tìm thấy người trong ảnh"; return@work }
             edit { d ->
                 val i = d.layers.indexOfFirst { it.id == l.id }

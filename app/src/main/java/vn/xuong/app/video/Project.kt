@@ -25,6 +25,12 @@ enum class Anim(val label: String) {
     SHAKE("Rung"), PULSE("Đập nhịp"), BLINK("Nhấp nháy"), SWING("Đung đưa"),
 }
 
+/** Máy quay giả: khung hình chậm rãi phóng hoặc lia trong suốt clip. */
+enum class Move(val label: String) { NONE("Đứng yên"), IN("Phóng vào"), OUT("Lùi ra"), LEFT("Lia trái"), RIGHT("Lia phải"), UP("Lia lên"), DOWN("Lia xuống") }
+
+/** Tách người khỏi nền trong video. */
+enum class Cut(val label: String) { NONE("Giữ nền"), BLUR("Làm mờ nền"), REMOVE("Xóa nền người") }
+
 @Serializable
 data class Clip(
     val uri: String,
@@ -48,8 +54,45 @@ data class Clip(
     /** Chuyển cảnh lúc bắt đầu clip này, từ clip liền trước. */
     val trans: String? = null,
     val transMs: Long = 600,
+    val move: Move = Move.NONE,
+    /** Chỗ cần giữ trong khung khi lấp đầy, từng bộ ba: mili giây của file gốc, x, y theo tỉ lệ hình. */
+    val focus: List<Float> = emptyList(),
+    val cut: Cut = Cut.NONE,
     val id: String = newId(),
 ) {
+    /** Tâm nhìn tại thời điểm [ms] của file gốc, null nếu không đặt. */
+    fun focusAt(ms: Long): Pair<Float, Float>? {
+        val n = focus.size / 3; if (n == 0) return null
+        val t = ms.toFloat(); var i = 0; while (i < n - 1 && focus[(i + 1) * 3] <= t) i++
+        val j = minOf(n - 1, i + 1); val a = focus[i * 3]; val b = focus[j * 3]; val k = if (b > a) ((t - a) / (b - a)).coerceIn(0f, 1f) else 0f
+        return focus[i * 3 + 1] + (focus[j * 3 + 1] - focus[i * 3 + 1]) * k to focus[i * 3 + 2] + (focus[j * 3 + 2] - focus[i * 3 + 2]) * k
+    }
+
+    /**
+     * Phóng và độ dời của khung sau [localMs]: phần người dùng đặt cộng với máy quay giả và tâm nhìn.
+     * Độ dời tính theo bề rộng và chiều cao khung [ow] x [oh].
+     */
+    fun shot(localMs: Long, ow: Float, oh: Float): Triple<Float, Float, Float> {
+        val p = (localMs / durMs.toFloat()).coerceIn(0f, 1f); var z = zoom; var x = 0f; var y = 0f
+        when (move) {
+            Move.NONE -> {}
+            Move.IN -> z *= 1 + .16f * p
+            Move.OUT -> z *= 1.16f - .16f * p
+            Move.LEFT -> { z *= 1.14f; x = .07f * (1 - 2 * p) }
+            Move.RIGHT -> { z *= 1.14f; x = -.07f * (1 - 2 * p) }
+            Move.UP -> { z *= 1.14f; y = .07f * (1 - 2 * p) }
+            Move.DOWN -> { z *= 1.14f; y = -.07f * (1 - 2 * p) }
+        }
+        val f = if (fit == Fit.FILL && turns == 0) focusAt(inMs + (localMs * speed).toLong()) else null
+        if (move == Move.NONE && f == null) return Triple(z, panX, panY)
+        val odd = turns % 2 == 1; val vw = (if (odd) h else w).toFloat(); val vh = (if (odd) w else h).toFloat()
+        val k = (if (fit == Fit.FILL) max(ow / vw, oh / vh) else min(ow / vw, oh / vh)) * z
+        if (f != null) { x += -(if (flip) .5f - f.first else f.first - .5f) * vw * k / ow; y += -(f.second - .5f) * vh * k / oh }
+        // Không để lộ mép hình khi đang lấp đầy khung
+        if (fit == Fit.FILL) { val mx = max(0f, (vw * k / ow - 1) / 2); val my = max(0f, (vh * k / oh - 1) / 2); x = x.coerceIn(-mx, mx); y = y.coerceIn(-my, my) }
+        return Triple(z, x + panX, y + panY)
+    }
+
     val durMs get() = max(1L, ((outMs - inMs) / speed).toLong())
 }
 

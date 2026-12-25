@@ -54,7 +54,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class VTool { NONE, LOOK, FX, ADJUST, SPEED, VOLUME, FRAME, TEXT, STICKER, PLACE, KEY, SOUND, TRANS, LENGTH, MOVE, VOICE }
+private enum class VTool { NONE, LOOK, FX, ADJUST, SPEED, VOLUME, FRAME, TEXT, STICKER, PLACE, KEY, SOUND, TRANS, LENGTH, MOVE, VOICE, AI, GLIDE, MATTE }
 
 fun clock(ms: Long) = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
@@ -83,7 +83,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
     fun exit() { pv?.pause(); scope.launch { vm.autosave(); vm.close(); onExit() } }
     BackHandler {
         when {
-            vm.exporting != null || vm.busy != null -> {}
+            vm.exporting != null || vm.busy != null -> if (vm.progress != null) vm.cancelWork()
             vm.voice != null -> vm.stopVoice()
             vm.draw != null -> vm.draw = null
             tool != VTool.NONE -> tool = VTool.NONE
@@ -99,7 +99,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
     }
     LaunchedEffect(vm.overlayId, vm.clipId, vm.pipId, vm.soundId) {
         if (tool == VTool.TEXT && vm.overlay?.spec == null) tool = VTool.NONE
-        if (tool in setOf(VTool.SPEED, VTool.LENGTH, VTool.VOLUME) && vm.clip == null && vm.pip == null) tool = VTool.NONE
+        if (tool in setOf(VTool.SPEED, VTool.LENGTH, VTool.VOLUME, VTool.GLIDE, VTool.MATTE) && vm.clip == null && vm.pip == null) tool = VTool.NONE
         if (tool in setOf(VTool.PLACE, VTool.KEY, VTool.MOVE) && vm.pip == null || tool == VTool.SOUND && vm.sound == null) tool = VTool.NONE
     }
 
@@ -137,6 +137,29 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
             when (tool) {
                 VTool.NONE -> Tools(vm, { tool = it }, { addClips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                     addPips, addSound) { if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) tool = VTool.VOICE else askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+                VTool.AI -> PanelBox(if (vm.clip != null || pip != null) "Tự động · $nth" else "Tự động", { tool = VTool.NONE }) {
+                    val one = vm.clip != null || pip != null
+                    fun run(f: () -> Unit) { tool = VTool.NONE; f() }
+                    JobList(buildList {
+                        if (vm.canRemake) add(Job(Icons.Outlined.Refresh, "Làm bản khác", "Dựng lại từ các file đã chọn với cảnh, chuyển cảnh và màu khác") { run(vm::remake) })
+                        add(Job(Icons.Outlined.AutoFixHigh, "Tự chỉnh", "Cân sáng và màu cho $nth, sửa lại được trong Chỉnh màu") { run { vm.autoTone(false) } })
+                        if (p.clips.size > 1 && !one) add(Job(Icons.Outlined.AutoFixHigh, "Tự chỉnh mọi clip", "Cân sáng và màu cho cả ${p.clips.size} clip") { run { vm.autoTone(true) } })
+                        if (pip == null) {
+                            add(Job(Icons.Outlined.Subtitles, "Phụ đề tự động", "Nghe tiếng Việt trong cả video rồi chép thành từng dòng chữ sửa được") { run(vm::captions) })
+                            if (vm.hasCaptions) add(Job(Icons.Outlined.Delete, "Xóa phụ đề tự động", "Bỏ hết các dòng chữ máy đã chép") { run(vm::dropCaptions) })
+                            add(Job(Icons.Outlined.ContentCut, "Cắt khoảng lặng", "Bỏ những chỗ không ai nói" + if (one) " trong $nth" else "") { run(vm::cutSilence) })
+                            add(Job(Icons.Outlined.VideoLibrary, "Tách cảnh", "Tìm chỗ đổi cảnh và tách thành từng clip") { run(vm::cutScenes) })
+                            add(Job(Icons.Outlined.MusicNote, "Cắt theo nhịp nhạc", "Dời các chỗ nối về đúng nhịp của bài nhạc") { run(vm::cutToBeat) })
+                            add(Job(Icons.Outlined.CenterFocusStrong, "Tự căn khung theo mặt", "Khung hình tự đi theo người, hợp để đổi video ngang thành dọc") { run(vm::followFace) })
+                        }
+                        if (one) add(Job(Icons.Outlined.Portrait, "Xóa nền người, làm mờ nền", "Tách người ra khỏi nền trong $nth") { tool = VTool.MATTE })
+                    })
+                }
+                VTool.GLIDE -> PanelBox("Chuyển động · $nth", { tool = VTool.NONE }, { if (target != null) all { it.copy(move = target.move) } }) { if (target != null) Chips(Move.entries, { it.label }, { it == target.move }) { m -> vm.editClip { it.copy(move = m) }; val i = p.clips.indexOf(target); if (i >= 0) { pv.seek(p.startOf(i)); pv.play() } } }
+                VTool.MATTE -> PanelBox("Nền sau người · $nth", { tool = VTool.NONE }) { if (target != null) {
+                    Chips(Cut.entries, { it.label }, { it == target.cut }) { k -> vm.editClip { it.copy(cut = k) } }
+                    Text(if (pip != null) "Xóa nền thì thấy video ở hàng chính phía sau người." else "Muốn thay nền khác: bấm Chồng lên cho clip này, rồi đặt ảnh hoặc video làm nền ở hàng chính.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                } }
                 VTool.LOOK -> PanelBox("Bộ lọc · $nth", { tool = VTool.NONE }, { if (target?.grade?.look != null) all { it.copy(grade = it.grade.copy(look = target.grade.look, lookAmt = target.grade.lookAmt)) } }) {
                     if (target != null) LookPanel(ctx, target.grade, src, srcKey) { k, g -> vm.editClip(k) { it.copy(grade = g) } } }
                 VTool.FX -> PanelBox("Hiệu ứng · $nth", { tool = VTool.NONE }, { if (target?.fx?.isNotEmpty() == true) all { it.copy(fx = target.fx) } }) {
@@ -198,7 +221,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                 } }
             }
         }
-        vm.busy?.let { Busy(it) }
+        vm.busy?.let { b -> Busy(b, vm.progress, if (vm.progress != null) ({ vm.cancelWork() }) else null) }
         vm.exporting?.let { Busy("Đang xuất video. Hãy giữ app mở cho tới khi xong.", it) { vm.cancelExport() } }
     }
 
@@ -255,6 +278,7 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
     LazyRow(Modifier.fillMaxWidth().background(Panel).padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
         if (vm.overlay != null) {
             item { ToolButton(Icons.Outlined.Edit, "Sửa") { vm.openPath = false; open(VTool.TEXT) } }
+            if (vm.captionPicked) item { ToolButton(Icons.Outlined.Subtitles, "Áp cả loạt") { vm.captionStyle() } }
             item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
             item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
         } else if (vm.sound != null) {
@@ -263,6 +287,7 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
             item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
             item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
         } else if (clip != null) {
+            item { ToolButton(Icons.Outlined.AutoFixHigh, "Tự động") { open(VTool.AI) } }
             item { ToolButton(Icons.Outlined.ContentCut, "Tách") { vm.split() } }
             if (pip != null) item { ToolButton(Icons.Outlined.OpenWith, "Vị trí") { open(VTool.PLACE) } }
             if (pip != null) item { ToolButton(Icons.Outlined.Gesture, "Di chuyển") { open(VTool.MOVE) } }
@@ -270,6 +295,8 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
             item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) } }
             item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) } }
             item { ToolButton(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) } }
+            if (pip == null) item { ToolButton(Icons.Outlined.ZoomIn, "Chuyển động") { open(VTool.GLIDE) } }
+            item { ToolButton(Icons.Outlined.Portrait, "Nền sau người") { open(VTool.MATTE) } }
             if (clip.audio) item { ToolButton(Icons.AutoMirrored.Outlined.VolumeUp, "Âm lượng") { open(VTool.VOLUME) } }
             if (clip.audio) item { ToolButton(Icons.Outlined.MusicNote, "Tách tiếng") { vm.detachAudio() } }
             if (pip == null) item { ToolButton(Icons.Outlined.PauseCircle, "Dừng hình") { vm.freeze() } }
@@ -288,6 +315,7 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
             item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
             item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
         } else {
+            item { ToolButton(Icons.Outlined.AutoFixHigh, "Tự động") { open(VTool.AI) } }
             item { ToolButton(Icons.Outlined.VideoLibrary, "Thêm clip", onClick = addClip) }
             item { ToolButton(Icons.Outlined.PictureInPicture, "Chồng video", onClick = addPip) }
             item { ToolButton(Icons.Outlined.MusicNote, "Âm thanh", onClick = addSound) }

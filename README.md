@@ -6,6 +6,14 @@ App Android sửa ảnh và dựng video trên điện thoại, giao diện ti�
 
 Tải file [tai-ve/Xuong.apk](tai-ve/Xuong.apk) (bấm vào file rồi chọn nút tải xuống), sau đó mở trên điện thoại. Cần Android 10 trở lên. Lần đầu máy sẽ hỏi có cho cài app từ nguồn này không, chọn cho phép.
 
+## Tự động bằng AI
+
+Các mô hình nằm sẵn trong app và chạy ngay trên máy, không cần mạng.
+
+- **Tự làm video**: chọn một loạt ảnh, video và một bài nhạc. App bỏ ảnh mờ và ảnh trùng, chọn đoạn đẹp có mặt người, xếp theo giờ chụp, cắt theo nhịp rồi thêm chuyển cảnh và màu. Kết quả mở ra trên timeline như mọi video khác; bấm Làm bản khác để dựng lại kiểu khác. Cũng có thể chọn nhiều ảnh, video trong Thư viện rồi chia sẻ sang Xưởng.
+- **Video**: Phụ đề tự động tiếng Việt, Cắt khoảng lặng, Tách cảnh, Cắt theo nhịp nhạc, Tự căn khung theo mặt, Tự chỉnh màu từng clip hoặc mọi clip, Xóa nền người, Làm mờ nền
+- **Ảnh**: Tự chỉnh, Mịn da, Làm nét và phóng 2 lần, Tách nền (người hoặc bất kỳ vật nào), Xóa vật
+
 ## Sửa ảnh
 
 - Nhiều lớp như phần mềm chuyên nghiệp: thứ tự, độ trong, 14 kiểu hòa trộn, ẩn, khóa
@@ -14,8 +22,7 @@ Tải file [tai-ve/Xuong.apk](tai-ve/Xuong.apk) (bấm vào file rồi chọn n�
 - Chữ uốn theo nét tự vẽ hoặc nét mẫu
 - Ghép 2 đến 9 ảnh vào một khung
 - Cắt, quay, xoay thẳng, lật
-- Tự tách người khỏi nền, làm mờ nền, đũa thần, tẩy và khôi phục
-- Xóa vật thể thừa, cọ vẽ
+- Sửa tay vùng đã tách bằng đũa thần, tẩy và khôi phục; cọ vẽ
 - Lưu JPG hoặc PNG nền trong suốt
 
 ## Dựng video
@@ -23,6 +30,7 @@ Tải file [tai-ve/Xuong.apk](tai-ve/Xuong.apk) (bấm vào file rồi chọn n�
 - Nhiều hàng trên timeline: 1 hàng chính, thêm tối đa 4 hàng video hoặc ảnh chồng lên và 6 hàng âm thanh; kéo để đổi thời điểm hoặc đổi hàng
 - Video chồng: phóng, xoay, bo góc, chỉnh độ trong, xóa phông xanh
 - Ghép video và ảnh, tách, kéo mép để cắt, đổi thứ tự
+- Máy quay giả: phóng vào, lùi ra, lia chậm trên ảnh và video
 - Tốc độ 0,25 đến 4 lần, âm lượng từng clip
 - 18 kiểu chuyển cảnh, dùng chung toàn bộ hiệu ứng và bộ lọc với phần ảnh
 - Chữ, phụ đề, nhãn dán, ảnh dán, có hiệu ứng động
@@ -43,8 +51,10 @@ Cần JDK 17 trở lên và Android SDK 37.
 ./gradlew connectedDebugAndroidTest -Pabi=x86_64   # kiểm tra trên máy ảo
 ```
 
+Thư viện nghe tiếng nói trong `app/src/main/jniLibs` dựng từ whisper.cpp 1.9.6 bằng `tools/whisper/dung.sh`. Muốn thử nó trên máy tính thì dựng `tools/whisper` cho máy tính rồi thêm `-Pnghe=<thư mục chứa libnghe.so> -Pthu=<thư mục chứa long.wav>` vào lệnh kiểm tra logic. Ảnh kết quả của các mô hình nằm trong `app/build/ai`.
+
 Thêm hiệu ứng mới: viết thêm một khối `//@ mã|Tên|Nhóm|độ mạnh` trong `app/src/main/assets/gl/effects.glsl`. App tự nhận, dùng được cho cả ảnh và video.
 
 ## Thành phần bên ngoài
 
-AndroidX, Media3 và ML Kit của Google. Các phông trong `res/font` lấy từ Google Fonts, giấy phép SIL Open Font License 1.1: Be Vietnam Pro, Anton, Bungee, Lobster, Pacifico, Dancing Script, Playfair Display, Charm, Patrick Hand, VT323.
+AndroidX và Media3 của Google, ONNX Runtime của Microsoft, whisper.cpp. Nguồn và giấy phép của từng mô hình AI nằm trong [giay-phep.txt](app/src/main/assets/ai/giay-phep.txt). Các phông trong `res/font` lấy từ Google Fonts, giấy phép SIL Open Font License 1.1: Be Vietnam Pro, Anton, Bungee, Lobster, Pacifico, Dancing Script, Playfair Display, Charm, Patrick Hand, VT323.

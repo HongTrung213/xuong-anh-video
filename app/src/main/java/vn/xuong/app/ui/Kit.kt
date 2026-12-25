@@ -64,7 +64,7 @@ fun XuongTheme(content: @Composable () -> Unit) {
     val base = Typography()
     fun TextStyle.v() = copy(fontFamily = BeViet)
     MaterialTheme(
-        colorScheme = darkColorScheme(primary = Amber, onPrimary = Ink, secondary = Jade, onSecondary = Ink, background = Ink, onBackground = Paper, surface = Panel, onSurface = Paper,
+        colorScheme = darkColorScheme(primary = Amber, onPrimary = Ink, secondary = Jade, onSecondary = Ink, secondaryContainer = Raised, onSecondaryContainer = Paper, background = Ink, onBackground = Paper, surface = Panel, onSurface = Paper,
             surfaceVariant = Raised, onSurfaceVariant = Dim, outline = Line, error = Alarm, surfaceContainerHigh = Panel, surfaceContainer = Panel, surfaceContainerHighest = Raised),
         typography = Typography(bodyLarge = base.bodyLarge.v(), bodyMedium = base.bodyMedium.v(), bodySmall = base.bodySmall.v(), labelLarge = base.labelLarge.v(), labelMedium = base.labelMedium.v(),
             labelSmall = base.labelSmall.v(), titleLarge = base.titleLarge.v(), titleMedium = base.titleMedium.v(), titleSmall = base.titleSmall.v(), headlineMedium = base.headlineMedium.v(), headlineSmall = base.headlineSmall.v()),

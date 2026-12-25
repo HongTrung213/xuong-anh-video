@@ -5,11 +5,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.opengl.GLES20.*
 import android.opengl.Matrix
+import vn.xuong.app.ai.Brain
+import vn.xuong.app.ai.Vision
 import vn.xuong.app.core.Flow
 import vn.xuong.app.core.SpecDraw
 import vn.xuong.app.core.TextSpec
 import vn.xuong.app.core.arrange
 import vn.xuong.app.gl.*
+import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -72,12 +75,13 @@ class FrameRenderer(private val ctx: Context) {
     }
 
     /** Vẽ vào khung đích do [bind] chọn. [localMs] tính từ đầu clip, theo thời gian đã đổi tốc độ. */
-    fun render(pr: Project, i: Int, localMs: Long, src: Source, w: Int, h: Int, pips: List<Pair<Pip, Source>> = emptyList(), bind: () -> Unit) {
+    fun render(pr: Project, i: Int, localMs: Long, raw: Source, w: Int, h: Int, pips: List<Pair<Pip, Source>> = emptyList(), bind: () -> Unit) {
         val c = pr.clips[i]
+        val src = matte(raw, c, localMs)
         glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE)
         val fw = w.toFloat(); val fh = h.toFloat()
         var bg = 0
-        if (c.fit == Fit.BLUR) {
+        if (c.fit == Fit.BLUR && c.cut != Cut.REMOVE) {
             val tw = 96; val th = max(8, 96 * h / w)
             tinyA = fit(tinyA, tw, th); tinyB = fit(tinyB, tw, th)
             place(src, c, true, fw, fh, 1.1f, 0f, 0f, tinyA!!, 0, 0f)
@@ -86,7 +90,8 @@ class FrameRenderer(private val ctx: Context) {
             bg = tinyA!!.tex
         }
         base = fit(base, w, h)
-        place(src, c, c.fit == Fit.FILL, fw, fh, c.zoom, c.panX, c.panY, base!!, bg, if (c.fit == Fit.WHITE) 1f else 0f)
+        val (zoom, panX, panY) = c.shot(localMs, fw, fh)
+        place(src, c, c.fit == Fit.FILL, fw, fh, zoom, panX, panY, base!!, bg, if (c.fit == Fit.WHITE) 1f else 0f)
         val now = pr.startOf(i) + localMs
         var cur = styler.apply(base!!.tex, w, h, c.grade, c.fx, (now % 600_000) / 1000f)
 
@@ -112,13 +117,49 @@ class FrameRenderer(private val ctx: Context) {
 
         if (pips.isNotEmpty()) {
             stage = fit(stage, w, h); stage!!.bind(); styler.copy(cur, false)
-            for ((q, s) in pips.sortedBy { it.first.lane }) drawPip(q, s, now, w, h)
+            for ((q, s) in pips.sortedBy { it.first.lane }) drawPip(q, matte(s, q.clip, now - q.startMs), now, w, h)
             cur = stage!!.tex
         }
         bind()
         styler.copy(cur, false)
         drawOverlays(pr, now, w, h)
     }
+
+    private class Cutter(val full: Fbo, val out: Fbo, val small: Fbo, val tex: Int) { var mask: FloatArray? = null; var ms = -1L; var used = 0L }
+    private val cutters = HashMap<String, Cutter>()
+    private var brain: Brain? = null
+    private val seen = ByteBuffer.allocateDirect(MASK * MASK * 4)
+    private val bytes = ByteBuffer.allocateDirect(MASK * MASK)
+
+    /** Tách người khỏi nền của khung hình đang có. Trả về chính [src] nếu clip không bật tách nền. */
+    private fun matte(src: Source, c: Clip, localMs: Long): Source {
+        if (c.cut == Cut.NONE) return src
+        glDisable(GL_BLEND)
+        val k = min(1f, 1280f / max(c.w, c.h)); val w = max(2, (c.w * k).roundToInt()); val h = max(2, (c.h * k).roundToInt())
+        // Bộ giải mã và bộ nhớ có hạn: chỉ giữ các clip vừa dùng
+        cutters.entries.removeAll { (id, x) -> (id != c.id && tick - x.used > 60).also { if (it) drop(x) } }
+        var t = cutters[c.id]
+        if (t == null || t.full.w != w || t.full.h != h) { t?.let(::drop); t = Cutter(Fbo(w, h), Fbo(w, h), Fbo(MASK, MASK), newTexture()); cutters[c.id] = t }
+        t.used = tick
+        val raw = styler.program(if (src.oes) "raw-oes" else "raw") { (if (src.oes) "#extension GL_OES_EGL_image_external : require\n" else "") +
+            "precision highp float; varying vec2 vUv; uniform ${if (src.oes) "samplerExternalOES" else "sampler2D"} uSrc; uniform mat4 uSt; void main() { gl_FragColor = texture2D(uSrc, (uSt * vec4(vUv, 0.0, 1.0)).xy); }" }
+        t.full.bind(); raw.use(); raw.tex("uSrc", 0, src.tex, src.oes); raw.m4("uSt", src.st); raw.draw()
+        t.small.bind(); styler.copy(t.full.tex, true)
+        glPixelStorei(GL_PACK_ALIGNMENT, 1); seen.clear(); glReadPixels(0, 0, MASK, MASK, GL_RGBA, GL_UNSIGNED_BYTE, seen)
+        val px = IntArray(MASK * MASK) { i -> -0x1000000 or (seen.get(i * 4).toInt() and 255 shl 16) or (seen.get(i * 4 + 1).toInt() and 255 shl 8) or (seen.get(i * 4 + 2).toInt() and 255) }
+        val now = Vision.person(brain ?: Brain(ctx).also { brain = it }, px).v
+        // Pha với khung trước cho viền khỏi rung; nhảy xa thì bỏ khung cũ
+        val old = t.mask; if (old != null && localMs - t.ms in 0..200) for (i in now.indices) now[i] = now[i] * .65f + old[i] * .35f
+        t.mask = now; t.ms = localMs
+        bytes.clear(); for (y in MASK - 1 downTo 0) for (x in 0 until MASK) bytes.put((now[y * MASK + x].coerceIn(0f, 1f) * 255).toInt().toByte())
+        bytes.rewind(); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t.tex); glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, MASK, MASK, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, bytes); glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        val p = styler.program("matte") { cat.common + "uniform sampler2D uMask; uniform float uBlur; void main() { float a = smoothstep(0.35, 0.75, texture2D(uMask, vUv).r); vec4 c = texture2D(uTex, vUv); gl_FragColor = uBlur > 0.5 ? mix(disc(vUv, 0.035), c, a) : c * a; }" }
+        t.out.bind(); p.use(); styler.common(p, t.full.tex, w, h, 0f); p.tex("uMask", 1, t.tex); p.f("uBlur", if (c.cut == Cut.BLUR) 1f else 0f); p.draw()
+        return Source(t.out.tex, false, UPRIGHT)
+    }
+
+    private fun drop(c: Cutter) { c.full.release(); c.out.release(); c.small.release(); deleteTexture(c.tex) }
 
     /** Hình chồng: lấy hình, xóa phông, chỉnh màu ở đúng cỡ sẽ hiện, rồi đặt lên [stage]. */
     private fun drawPip(q: Pip, src: Source, now: Long, w: Int, h: Int) {
@@ -283,7 +324,7 @@ class FrameRenderer(private val ctx: Context) {
     fun forgetLast() { lastOwner = null }
 
     fun release() {
-        styler.release()
+        styler.release(); cutters.values.forEach(::drop); cutters.clear(); brain?.close(); brain = null
         listOf(base, mixed, tinyA, tinyB, last, stage, layer).forEach { it?.release() }
         base = null; mixed = null; tinyA = null; tinyB = null; last = null; stage = null; layer = null
         overlays.values.forEach { deleteTexture(it.id) }; overlays.clear()
@@ -291,6 +332,7 @@ class FrameRenderer(private val ctx: Context) {
     }
 
     companion object {
+        private const val MASK = 256
         private const val RAD = (Math.PI / 180).toFloat()
         val UPRIGHT = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
         /** Dành cho ảnh tải bằng [uploadTexture], hàng đầu nằm ở v = 0. */
