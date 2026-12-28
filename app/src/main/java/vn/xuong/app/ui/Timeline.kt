@@ -26,12 +26,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -45,11 +45,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val CLIP_H = 56.dp
-private val BAR_H = 28.dp
-private val PIP_H = 40.dp
+private val BAR_H = 32.dp
+private val PIP_H = 44.dp
 private val GAP = 4.dp
-private val RULER = 20.dp
-private val Tape = Color(0xFF4B5F8F)
+private val RULER = 24.dp
+private val Tape = Color(0xFF164E63)
 
 /** Xếp lớp phủ vào các hàng sao cho không đè nhau. */
 fun lanes(list: List<Overlay>): Map<String, Int> {
@@ -86,7 +86,7 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
     fun textY(lane: Int) = mainY + CLIP_H + 6.dp + (BAR_H + GAP) * lane
     fun soundY(lane: Int) = textY(textLanes) + (BAR_H + GAP) * lane
     val content = soundY(soundLanes) + BAR_H + 6.dp
-    val area = content.coerceAtMost(if (compact) 92.dp else 236.dp)
+    val area = content.coerceAtMost(if (compact) 96.dp else 236.dp)
     val down = rememberScrollState()
     val focus = when {
         vm.pipId != null -> vm.pip?.let { pipY(it.lane) to PIP_H }
@@ -105,7 +105,7 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
     fun wide(ms: Long) = with(dens) { max(8f, ms / 1000f * pps).toDp() }
 
     Box(
-        Modifier.fillMaxWidth().height(RULER + area).background(Color(0xFF17181C)).clipToBounds().onSizeChanged { width = it.width }
+        Modifier.fillMaxWidth().height(RULER + area).background(Color(0xFF10141F)).clipToBounds().onSizeChanged { width = it.width }
             .semantics { contentDescription = "Dòng thời gian" }
             .scrollable(scroll, Orientation.Horizontal)
             .pointerInput(Unit) {
@@ -118,8 +118,8 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
             .drawBehind {
                 val step = listOf(.5f, 1f, 2f, 5f, 10f, 30f, 60f).first { it * pps > 46.dp.toPx() || it == 60f }
                 val t0 = max(0f, (pv.positionMs / 1000f - width / 2f / pps)); var k = ceil(t0 / step).toInt()
-                val paint = android.graphics.Paint(1).apply { color = 0xFF7C808A.toInt(); textSize = 10.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER }
-                while (k * step <= pv.positionMs / 1000f + width / 2f / pps) { val s = k * step; drawContext.canvas.nativeCanvas.drawText(if (s % 1 == 0f) "%d:%02d".format(s.toInt() / 60, s.toInt() % 60) else "·", x((s * 1000).toLong()).toFloat(), 14.dp.toPx(), paint); k++ }
+                val paint = android.graphics.Paint(1).apply { color = Dim.toArgb(); textSize = 12.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER }
+                while (k * step <= pv.positionMs / 1000f + width / 2f / pps) { val s = k * step; drawContext.canvas.nativeCanvas.drawText(if (s % 1 == 0f) "%d:%02d".format(s.toInt() / 60, s.toInt() % 60) else "·", x((s * 1000).toLong()).toFloat(), 16.dp.toPx(), paint); k++ }
             },
     ) {
         Box(Modifier.padding(top = RULER).fillMaxWidth().height(area).verticalScroll(down)) { Box(Modifier.fillMaxWidth().height(content)) {
@@ -132,11 +132,11 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
                 val start = d?.start ?: q0.startMs
                 val on = vm.pipId == q0.id
                 val y = pipY(q0.lane)
-                Box(Modifier.zIndex(if (d != null) 2f else 0f).offset { IntOffset(x(start), y.roundToPx() + (d?.dy ?: 0f).roundToInt()) }.size(wide(c.durMs), PIP_H).clip(RoundedCornerShape(6.dp)).background(Raised)
+                Box(Modifier.zIndex(if (d != null) 2f else 0f).offset { IntOffset(x(start), y.roundToPx() + (d?.dy ?: 0f).roundToInt()) }.size(wide(c.durMs), PIP_H).clip(RoundedCornerShape(8.dp)).background(Raised)
                     .semantics { contentDescription = "Video chồng hàng ${q0.lane + 1}" }
                     .clickable { if (on) vm.pick() else vm.pick(pip = q0.id) }
                     .film(vm, c, { x(start) }, { pps }, { width })
-                    .border(if (on) 2.5.dp else 1.dp, if (on) Amber else Jade, RoundedCornerShape(6.dp))
+                    .border(if (on) 2.5.dp else 1.dp, if (on) Rose else Sky, RoundedCornerShape(8.dp))
                     .then(if (on) Modifier.move(q0.id, { dx, dy ->
                         val b = drag ?: Drag(q0.id, q0.startMs, q0.clip.inMs, q0.clip.outMs)
                         drag = Drag(b.id, (b.start + ms(dx)).coerceAtLeast(0), b.inMs, b.outMs, b.dy + dy)
@@ -168,11 +168,11 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
                     val start = p.startOf(i)
                     val w = with(dens) { max(2f, c.durMs / 1000f * pps - 2.dp.toPx()).toDp() }
                     val on = vm.clipId == c.id
-                    Box(Modifier.offset { IntOffset(x(start), mainY.roundToPx()) }.size(w, CLIP_H).clip(RoundedCornerShape(7.dp)).background(Raised)
+                    Box(Modifier.offset { IntOffset(x(start), mainY.roundToPx()) }.size(w, CLIP_H).clip(RoundedCornerShape(8.dp)).background(Raised)
                         .semantics { contentDescription = "Clip ${i + 1}" }
                         .clickable { if (on) vm.pick() else vm.pick(clip = c.id) }
                         .film(vm, c, { x(start) }, { pps }, { width })
-                        .then(if (on) Modifier.border(2.5.dp, Amber, RoundedCornerShape(7.dp)) else Modifier)) {
+                        .then(if (on) Modifier.border(2.5.dp, Rose, RoundedCornerShape(8.dp)) else Modifier)) {
                         val tags = listOfNotNull(if (c.speed != 1f) "%.2f×".format(c.speed) else null, if (c.fx.isNotEmpty() || c.grade.look != null) "fx" else null, if (c.audio && c.volume == 0f) "tắt tiếng" else null)
                         if (tags.isNotEmpty()) Tag(tags.joinToString(" · "), on)
                     }
@@ -201,21 +201,21 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
             }
             p.clips.forEachIndexed { i, c ->
                 if (i > 0 && trim == null) key("j" + c.id) {
-                    Box(Modifier.offset { IntOffset(x(p.startOf(i)) - 20.dp.roundToPx(), mainY.roundToPx() + 8.dp.roundToPx()) }.size(40.dp).semantics { contentDescription = "Chuyển cảnh trước clip ${i + 1}" }.clickable { onJoint(c.id) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(24.dp).background(if (c.trans != null) Amber else Paper, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { Icon(if (c.trans != null) Icons.Outlined.SwapHoriz else Icons.Outlined.Add, null, tint = Ink, modifier = Modifier.size(18.dp)) }
+                    Box(Modifier.offset { IntOffset(x(p.startOf(i)) - 24.dp.roundToPx(), mainY.roundToPx() + 4.dp.roundToPx()) }.size(48.dp).semantics { contentDescription = "Chuyển cảnh trước clip ${i + 1}" }.clickable { onJoint(c.id) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(24.dp).background(if (c.trans != null) Blush else Paper, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Icon(if (c.trans != null) Icons.Outlined.SwapHoriz else Icons.Outlined.Add, null, tint = Ink, modifier = Modifier.size(18.dp)) }
                     }
                 }
             }
-            Box(Modifier.offset { IntOffset(max(x(p.durMs) + 10.dp.roundToPx(), 0), mainY.roundToPx() + 8.dp.roundToPx()) }.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Paper).clickable(onClick = onAdd).semantics { contentDescription = "Thêm clip vào cuối" }, contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, null, tint = Ink) }
+            Box(Modifier.offset { IntOffset(max(x(p.durMs) + 10.dp.roundToPx(), 0), mainY.roundToPx() + 4.dp.roundToPx()) }.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Raised).clickable(onClick = onAdd).semantics { contentDescription = "Thêm clip vào cuối" }, contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, null, tint = Paper) }
 
             // --- chữ và nhãn dán ---
             p.overlays.forEach { o -> key(o.id) {
                 val on = vm.overlayId == o.id
                 val y = textY(rows[o.id] ?: 0)
-                Box(Modifier.offset { IntOffset(x(o.startMs), y.roundToPx()) }.size(wide(o.endMs - o.startMs), BAR_H).clip(RoundedCornerShape(6.dp)).background(if (on) Amber else Jade)
+                Box(Modifier.offset { IntOffset(x(o.startMs), y.roundToPx()) }.size(wide(o.endMs - o.startMs), BAR_H).clip(RoundedCornerShape(8.dp)).background(if (on) Rose else Violet)
                     .clickable { if (on) vm.pick() else vm.pick(overlay = o.id) }
                     .then(if (on) Modifier.pointerInput(o.id) { var acc = 0f; detectHorizontalDragGestures { ch, dx -> ch.consume(); acc += dx; val d = (acc / pps * 1000).toLong(); if (d != 0L) { acc -= d / 1000f * pps; val end = vm.project?.durMs ?: 0; vm.editOverlay("omv") { v -> val s = (v.startMs + d).coerceIn(0, max(0, end - (v.endMs - v.startMs))); v.copy(startMs = s, endMs = s + v.endMs - v.startMs) } } } } else Modifier),
-                    contentAlignment = Alignment.CenterStart) { Text(o.spec?.let { it.shape?.label ?: it.text.lineSequence().first() } ?: "Ảnh dán", color = Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    contentAlignment = Alignment.CenterStart) { Text(o.spec?.let { it.shape?.label ?: it.text.lineSequence().first() } ?: "Ảnh dán", color = Ink, style = Txt.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp)) }
                 if (on) for (left in listOf(true, false)) key(left) {
                     Handle(Modifier.offset { IntOffset(x(if (left) o.startMs else o.endMs) - (if (left) 14 else 18).dp.roundToPx(), y.roundToPx()) }, BAR_H, if (left) "Kéo đầu chữ" else "Kéo cuối chữ", o.id to left,
                         onDrag = { dx -> val d = (dx / pps * 1000).toLong(); val end = vm.project?.durMs ?: 0; vm.editOverlay("otr") { if (left) it.copy(startMs = (it.startMs + d).coerceIn(0, it.endMs - 200)) else it.copy(endMs = (it.endMs + d).coerceIn(it.startMs + 200, max(it.startMs + 200, end))) } }, onEnd = {})
@@ -229,7 +229,7 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
                 val s = if (d != null) s0.copy(startMs = d.start, inMs = d.inMs, outMs = d.outMs) else s0
                 val on = vm.soundId == s0.id
                 val y = soundY(s0.lane)
-                Box(Modifier.zIndex(if (d != null) 2f else 0f).offset { IntOffset(x(s.startMs), y.roundToPx() + (d?.dy ?: 0f).roundToInt()) }.size(wide(s.len(p.durMs)), BAR_H).clip(RoundedCornerShape(6.dp)).background(Tape)
+                Box(Modifier.zIndex(if (d != null) 2f else 0f).offset { IntOffset(x(s.startMs), y.roundToPx() + (d?.dy ?: 0f).roundToInt()) }.size(wide(s.len(p.durMs)), BAR_H).clip(RoundedCornerShape(8.dp)).background(Tape)
                     .semantics { contentDescription = "Âm thanh hàng ${s0.lane + 1}" }
                     .clickable { if (on) vm.pick() else vm.pick(sound = s0.id) }
                     .drawBehind {
@@ -240,17 +240,17 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
                         while (k * gap < size.width && off + k * gap < width) {
                             val at = s.inMs + ((k * gap % once) / pps * 1000 * s.speed).toLong()
                             val v = (w.getOrElse((at / Wave.STEP_MS).toInt()) { 0f } * min(1f, .25f + s.volume)).coerceIn(.04f, 1f)
-                            drawLine(Color(0x99C9D6FF), Offset(k * gap, size.height / 2 * (1 - v)), Offset(k * gap, size.height / 2 * (1 + v)), 1.5.dp.toPx()); k++
+                            drawLine(Cyan.copy(alpha = .75f), Offset(k * gap, size.height / 2 * (1 - v)), Offset(k * gap, size.height / 2 * (1 + v)), 1.5.dp.toPx()); k++
                         }
                     }
-                    .then(if (on) Modifier.border(2.dp, Amber, RoundedCornerShape(6.dp)) else Modifier)
+                    .then(if (on) Modifier.border(2.dp, Rose, RoundedCornerShape(8.dp)) else Modifier)
                     .then(if (on) Modifier.move(s0.id, { dx, dy ->
                         val b = drag ?: Drag(s0.id, s0.startMs, s0.inMs, s0.outMs)
                         drag = Drag(b.id, (b.start + ms(dx)).coerceAtLeast(0), b.inMs, b.outMs, b.dy + dy)
                     }) {
                         drag?.let { b -> drag = null; val by = (b.dy / with(dens) { (BAR_H + GAP).toPx() }).roundToInt(); vm.editSound { it.copy(startMs = b.start, lane = (it.lane + by).coerceIn(-1, soundLanes)) } }
                     } else Modifier), contentAlignment = Alignment.CenterStart) {
-                    Text((if (s.loop) "↻ " else "") + s.name, fontSize = 12.sp, color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (on) 18.dp else 6.dp, end = 6.dp).background(Color(0x80131417), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                    Text((if (s.loop) "↻ " else "") + s.name, style = Txt.labelMedium, color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (on) 18.dp else 6.dp, end = 6.dp).background(Color(0x990B0E17), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                 }
                 if (on) for (left in listOf(true, false)) if (left || !s0.loop) key(left) {
                     Handle(Modifier.zIndex(3f).offset { IntOffset(x(if (left) s.startMs else s.startMs + s.len(p.durMs)) - (if (left) 14 else 18).dp.roundToPx(), y.roundToPx() + (d?.dy ?: 0f).roundToInt()) }, BAR_H, if (left) "Kéo đầu âm thanh" else "Kéo cuối âm thanh", s0.id to left,
@@ -270,14 +270,14 @@ fun Timeline(vm: VideoVM, real: Project, pv: Preview, compact: Boolean, onAdd: (
 
 @Composable
 private fun AddRow(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Row(modifier.height(BAR_H).clip(RoundedCornerShape(6.dp)).background(Raised).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(BAR_H).clip(RoundedCornerShape(8.dp)).background(Raised).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Dim, modifier = Modifier.size(16.dp))
-        Text(text, fontSize = 12.sp, color = Dim, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Text(text, style = Txt.labelMedium, color = Dim, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
 @Composable
-private fun Tag(text: String, on: Boolean) = Text(text, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(start = if (on) 20.dp else 4.dp, top = 4.dp).background(Color(0xB3131417), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+private fun Tag(text: String, on: Boolean) = Text(text, style = Txt.labelMedium, maxLines = 1, modifier = Modifier.padding(start = if (on) 20.dp else 4.dp, top = 4.dp).background(Shade, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
 
 /** Dải ảnh nhỏ của clip, chỉ vẽ phần đang nằm trong màn hình. */
 private fun Modifier.film(vm: VideoVM, c: Clip, x: () -> Int, pps: () -> Float, width: () -> Int) = drawBehind {
@@ -308,6 +308,6 @@ private fun Handle(modifier: Modifier, h: androidx.compose.ui.unit.Dp, label: St
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
     Box(modifier.size(32.dp, h).semantics { contentDescription = label }.pointerInput(key) { detectHorizontalDragGestures(onDragEnd = { end() }, onDragCancel = { end() }) { c, dx -> c.consume(); drag(dx) } }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(12.dp, h).background(Amber, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) { Box(Modifier.size(2.dp, 12.dp).background(Ink)) }
+        Box(Modifier.size(12.dp, h).background(Rose, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) { Box(Modifier.size(2.dp, 12.dp).background(Ink)) }
     }
 }

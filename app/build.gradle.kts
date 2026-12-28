@@ -19,8 +19,8 @@ android {
         applicationId = "vn.xuong.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Điện thoại dùng chip ARM. Chạy máy ảo thì thêm -Pabi=x86_64.

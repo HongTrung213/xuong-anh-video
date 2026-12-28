@@ -69,7 +69,7 @@ fun LookPanel(ctx: Context, grade: Grade, src: Bitmap?, srcKey: String, set: (St
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.heightIn(min = 56.dp)) {
             if (grade.look != null) Slide("Độ đậm của ${cat.look(grade.look)?.name ?: ""}", grade.lookAmt, 0f..1f, 1f) { set("look", grade.copy(lookAmt = it)) }
-            else Text("Chọn một bộ lọc để đổi màu cả khung hình", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            else Hint("Chọn một bộ lọc để đổi màu cả khung hình")
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
             item { FxTile("Không", src?.asImageBitmap(), grade.look == null) { set("", grade.copy(look = null, lookAmt = 1f)) } }
@@ -93,7 +93,7 @@ fun FxPanel(ctx: Context, fx: List<FxUse>, src: Bitmap?, srcKey: String, set: (S
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.heightIn(min = 56.dp)) {
             if (cur != null) Slide("Độ mạnh của ${cat.fx(cur.id)?.name}", cur.amt, 0f..1f, cat.fx(cur.id)?.amt ?: .5f) { v -> set("fx" + cur.id, fx.map { if (it.id == cur.id) it.copy(amt = v) else it }) }
-            else Text("Chạm để bật, chạm lần nữa để tắt. Dùng được tối đa $MAX_FX hiệu ứng cùng lúc.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            else Hint("Chạm để bật, chạm lần nữa để tắt. Dùng được tối đa $MAX_FX hiệu ứng cùng lúc.")
         }
         LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
             items(cat.effects.filter { it.group == g }, { it.id }) { d ->
@@ -131,13 +131,13 @@ fun TextPanel(spec: TextSpec, kit: PathKit, extra: List<Pair<String, @Composable
                 "Từng chữ" -> LettersTab(spec, kit, set)
                 "Nội dung" -> BasicTextField(spec.text, { set("text", spec.copy(text = it.take(400))) },
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Raised, RoundedCornerShape(12.dp)).padding(14.dp).heightIn(min = 44.dp, max = 90.dp).verticalScroll(rememberScrollState()),
-                    textStyle = TextStyle(color = Paper, fontSize = 17.sp, fontFamily = BeViet), cursorBrush = SolidColor(Amber),
-                    decorationBox = { f -> if (spec.text.isEmpty()) Text("Nhập chữ ở đây", color = Dim, fontSize = 17.sp); f() })
+                    textStyle = TextStyle(color = Paper, fontSize = 16.sp, lineHeight = 24.sp, fontFamily = BeViet), cursorBrush = SolidColor(Blush),
+                    decorationBox = { f -> if (spec.text.isEmpty()) Text("Nhập chữ ở đây", color = Dim, style = Txt.bodyLarge); f() })
                 "Kiểu có sẵn" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
                     items(textPresets) { p -> SpecTile(p.spec.copy(text = "Chữ"), p.name) { set("", p.spec.copy(text = spec.text, align = spec.align, path = spec.path, flow = spec.flow, lap = spec.lap, even = spec.even, lift = spec.lift, rail = spec.rail)) } }
                 }
                 "Phông" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-                    items(fontNames.entries.toList()) { (id, n) -> SpecTile(TextSpec("Việt", font = id, color = if (spec.font == id) 0xFFFFB547.toInt() else -1), n) { set("", spec.copy(font = id)) } }
+                    items(fontNames.entries.toList()) { (id, n) -> SpecTile(TextSpec("Việt", font = id, color = if (spec.font == id) 0xFFF472B6.toInt() else -1), n) { set("", spec.copy(font = id)) } }
                 }
                 "Màu" -> { Swatches(spec.color) { c -> set("color", spec.copy(color = c ?: -1)) }; Label("Màu chuyển xuống dưới"); Swatches(spec.color2, true) { set("color2", spec.copy(color2 = it)) } }
                 "Viền" -> { Slide("Độ dày viền", spec.strokeWidth, 0f..0.4f, 0f, { "${(it * 250).roundToInt()}" }) { set("stroke", spec.copy(strokeWidth = it, stroke = if (spec.stroke == 0) 0xFF000000.toInt() else spec.stroke)) }
@@ -165,8 +165,8 @@ private fun PathTab(spec: TextSpec, kit: PathKit, set: (String, TextSpec) -> Uni
             set("", spec.copy(path = Sketch.preset(n, w), flow = if (kit.replay != null && spec.flow == Flow.STILL) Flow.RUN else spec.flow, lap = if (spec.flow == Flow.STILL) Flow.RUN.lap else spec.lap)); kit.replay?.invoke()
         } }
     }
-    if (kit.drawing) Text("Đặt ngón tay lên khung hình và kéo một nét bất kỳ. Nhấc tay là xong.", color = Amber, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
-    else if (!has) Text("Vẽ một nét trên khung hình, chữ sẽ uốn theo đúng nét đó.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+    if (kit.drawing) Hint("Đặt ngón tay lên khung hình và kéo một nét bất kỳ. Nhấc tay là xong.", true)
+    else if (!has) Hint("Vẽ một nét trên khung hình, chữ sẽ uốn theo đúng nét đó.")
     if (has) Column(Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Dàn đều", spec.even) { set("", spec.copy(even = !spec.even)) }
@@ -186,7 +186,7 @@ private fun LettersTab(spec: TextSpec, kit: PathKit, set: (String, TextSpec) -> 
         set("", n)
         if (f.onPath && spec.path == null) kit.draw(n) else kit.replay?.invoke()
     }
-    if (kit.drawing) Text("Kéo một nét trên khung hình để chữ chạy theo.", color = Amber, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+    if (kit.drawing) Hint("Kéo một nét trên khung hình để chữ chạy theo.", true)
     if (spec.flow != Flow.STILL) Slide("Số giây mỗi lượt", spec.lap, .3f..15f, spec.flow.lap, { "%.1f".format(it) }) { set("lap", spec.copy(lap = (it * 10).roundToInt() / 10f)) }
 }
 
@@ -202,23 +202,23 @@ fun RouteTab(route: Route?, drawing: Boolean, draw: () -> Unit, replay: () -> Un
                 item { Chip("Bỏ đường đi", false) { set("", null) } }
             }
         }
-        if (drawing) Text("Kéo một nét trên khung hình. Cả khối sẽ đi theo nét đó.", color = Amber, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        if (drawing) Hint("Kéo một nét trên khung hình. Cả khối sẽ đi theo nét đó.", true)
         if (route != null) Slide("Số giây mỗi lượt", route.lap, 0f..15f, 0f, { if (it < .3f) "vừa hết đoạn" else "%.1f".format(it) }) { v -> set("rlap", route.copy(lap = if (v < .3f) 0f else (v * 10).roundToInt() / 10f)) }
     }
 }
 
 @Composable
-fun Label(t: String) = Text(t, color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+fun Label(t: String) = Text(t, style = Txt.labelLarge, modifier = Modifier.padding(horizontal = 20.dp))
 
 @Composable
 fun SpecTile(spec: TextSpec, name: String, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val b = remember(spec) { SpecDraw.get(ctx).render(spec, if (spec.shape != null) 40f else 64f).asImageBitmap() }
     Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(onClick, Modifier.size(88.dp, 62.dp), shape = RoundedCornerShape(10.dp), color = Color(0xFF3A3E47)) {
+        Surface(onClick, Modifier.size(88.dp, 62.dp), shape = RoundedCornerShape(12.dp), color = Raised) {
             androidx.compose.foundation.Image(b, name, Modifier.padding(8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
         }
-        Text(name, fontSize = 11.sp, color = Dim, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+        Text(name, style = Txt.labelMedium, color = Dim, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -231,7 +231,7 @@ fun StickerPanel(pick: (TextSpec, String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Chips(listOf(false, true), { if (it) "Hình khối" else "Biểu tượng" }, { it == shapes }) { shapes = it }
         if (shapes) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-            items(Shape.entries.toList()) { s -> SpecTile(TextSpec(shape = s, color = 0xFFFFB547.toInt()), s.label) { pick(TextSpec(shape = s, color = 0xFFFFB547.toInt()), s.label) } }
+            items(Shape.entries.toList()) { s -> SpecTile(TextSpec(shape = s, color = 0xFFEC4899.toInt()), s.label) { pick(TextSpec(shape = s, color = 0xFFEC4899.toInt()), s.label) } }
         } else androidx.compose.foundation.lazy.grid.LazyHorizontalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), Modifier.height(156.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             items(emojis.size) { i -> Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { TextButton({ pick(TextSpec(emojis[i]), emojis[i]) }, contentPadding = PaddingValues(0.dp)) { Text(emojis[i], fontSize = 28.sp) } } }
         }

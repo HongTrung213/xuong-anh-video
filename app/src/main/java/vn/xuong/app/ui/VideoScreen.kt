@@ -11,13 +11,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -34,9 +36,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -110,17 +110,19 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                 IconBtn(Icons.AutoMirrored.Outlined.Undo, "Hoàn tác", vm.canUndo) { vm.undo() }
                 IconBtn(Icons.AutoMirrored.Outlined.Redo, "Làm lại", vm.canRedo) { vm.redo() }
                 Spacer(Modifier.weight(1f))
-                Button({ pv?.pause(); exportAsk = true }, enabled = p != null, contentPadding = PaddingValues(horizontal = 18.dp)) { Text("Xuất", fontWeight = FontWeight.Bold) }
+                Button({ pv?.pause(); exportAsk = true }, enabled = p != null, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 20.dp)) { Text("Xuất", maxLines = 1, softWrap = false) }
                 Spacer(Modifier.width(8.dp))
             }
             if (p == null || pv == null) { Spacer(Modifier.weight(1f)); return@Column }
 
             Viewer(vm, p, pv, Modifier.weight(1f)) { vm.openPath = false; tool = VTool.TEXT }
 
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${clock(pv.positionMs)} / ${clock(p.durMs)}", color = Dim, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                IconBtn(if (pv.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (pv.playing) "Dừng" else "Phát", tint = Amber) { if (pv.playing) pv.pause() else pv.play() }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { TextButton({ vm.split() }) { Icon(Icons.Outlined.ContentCut, null, Modifier.size(18.dp)); Text(" Tách") } }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(clock(pv.positionMs), maxLines = 1, style = Txt.labelLarge.copy(fontFeatureSettings = "tnum")); Text("/ ${clock(p.durMs)}", maxLines = 1, color = Dim, style = Txt.labelMedium.copy(fontFeatureSettings = "tnum"))
+                }
+                FilledIconButton({ if (pv.playing) pv.pause() else pv.play() }, Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Paper, contentColor = Ink)) { Icon(if (pv.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (pv.playing) "Dừng" else "Phát", Modifier.size(28.dp)) }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { TextButton({ vm.split() }, Modifier.heightIn(min = 48.dp)) { Icon(Icons.Outlined.ContentCut, null, Modifier.size(20.dp)); Text("Tách", Modifier.padding(start = 6.dp)) } }
             }
 
             val target = vm.target()
@@ -158,7 +160,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                 VTool.GLIDE -> PanelBox("Chuyển động · $nth", { tool = VTool.NONE }, { if (target != null) all { it.copy(move = target.move) } }) { if (target != null) Chips(Move.entries, { it.label }, { it == target.move }) { m -> vm.editClip { it.copy(move = m) }; val i = p.clips.indexOf(target); if (i >= 0) { pv.seek(p.startOf(i)); pv.play() } } }
                 VTool.MATTE -> PanelBox("Nền sau người · $nth", { tool = VTool.NONE }) { if (target != null) {
                     Chips(Cut.entries, { it.label }, { it == target.cut }) { k -> vm.editClip { it.copy(cut = k) } }
-                    Text(if (pip != null) "Xóa nền thì thấy video ở hàng chính phía sau người." else "Muốn thay nền khác: bấm Chồng lên cho clip này, rồi đặt ảnh hoặc video làm nền ở hàng chính.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    Text(if (pip != null) "Xóa nền thì thấy video ở hàng chính phía sau người." else "Muốn thay nền khác: bấm Chồng lên cho clip này, rồi đặt ảnh hoặc video làm nền ở hàng chính.", color = Dim, style = Txt.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 } }
                 VTool.LOOK -> PanelBox("Bộ lọc · $nth", { tool = VTool.NONE }, { if (target?.grade?.look != null) all { it.copy(grade = it.grade.copy(look = target.grade.look, lookAmt = target.grade.lookAmt)) } }) {
                     if (target != null) LookPanel(ctx, target.grade, src, srcKey) { k, g -> vm.editClip(k) { it.copy(grade = g) } } }
@@ -202,7 +204,7 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                 VTool.KEY -> PanelBox("Xóa phông màu · $nth", { tool = VTool.NONE }) { if (pip != null) {
                     Chips(listOf(null to "Giữ phông", 0xFF00C040.toInt() to "Phông xanh lá", 0xFF1040E0.toInt() to "Phông xanh dương"), { it.second }, { it.first == pip.key }) { k -> vm.editPip { it.copy(key = k.first) } }
                     if (pip.key != null) Slide("Mức xóa", pip.keyAmt, reset = .4f, modifier = Modifier.padding(top = 8.dp)) { v -> vm.editPip("pk") { it.copy(keyAmt = v) } }
-                    Text("Dùng cho video quay trước phông một màu.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                    Hint("Dùng cho video quay trước phông một màu.")
                 } }
                 VTool.SOUND -> { val m = vm.sound; if (m != null) PanelBox(m.name, { tool = VTool.NONE }) {
                     Slide("Âm lượng", m.volume, 0f..1f, 1f) { v -> vm.editSound("sv") { it.copy(volume = v) } }
@@ -231,11 +233,10 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
         val o = Exporter.Options(res, fps)
         val (w, h) = p.outSize(res)
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Xuất video MP4", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            SheetTitle("Xuất video MP4", "Rộng $w × $h, dài ${clock(p.durMs)}, khoảng ${Exporter.estimateMb(p, o)} MB")
             Label("Độ phân giải"); Chips(listOf(720, 1080, 1440, 2160), { if (it == 2160) "4K" else if (it == 1440) "2K" else "${it}p" }, { it == res }) { res = it }
             Label("Số khung hình mỗi giây"); Chips(listOf(24, 30, 60), { "$it" }, { it == fps }) { fps = it }
-            Text("$w × $h, dài ${clock(p.durMs)}, khoảng ${Exporter.estimateMb(p, o)} MB", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Button({ exportAsk = false; vm.export(o) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { Text("Bắt đầu xuất", fontWeight = FontWeight.Bold) }
+            MainButton("Bắt đầu xuất") { exportAsk = false; vm.export(o) }
         }
     }
     vm.saved?.let { SavedDialog("Đã xuất xong", "Video nằm trong Thư viện, thư mục Movies/Xuong.", it, "video/mp4") { vm.saved = null } }
@@ -257,10 +258,10 @@ private fun VoicePanel(vm: VideoVM, p: Project, pv: Preview, close: () -> Unit) 
     LaunchedEffect(v) { while (v != null) { level = maxOf(v.level(), level * .8f); ms = v.ms; if (ms > 1500 && !pv.playing && pv.positionMs >= p.durMs - 60) { vm.stopVoice(); close() }; delay(60) } }
     DisposableEffect(Unit) { onDispose { vm.stopVoice() } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (v == null) "Thu từ vạch phát hiện tại. Video chạy cùng nhưng tắt tiếng để không lọt vào micro." else clock(ms), color = if (v == null) Dim else Paper, fontSize = if (v == null) 13.sp else 22.sp)
-        LinearProgressIndicator({ level.coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = Jade, trackColor = Raised)
-        Button({ if (v == null) vm.startVoice() else { vm.stopVoice(); close() } }, colors = ButtonDefaults.buttonColors(containerColor = if (v == null) Amber else Alarm)) {
-            Icon(if (v == null) Icons.Outlined.Mic else Icons.Outlined.Stop, null, Modifier.size(20.dp)); Text(if (v == null) "  Bắt đầu thu" else "  Dừng và giữ lại", fontWeight = FontWeight.Bold)
+        Text(if (v == null) "Thu từ vạch phát hiện tại. Video chạy cùng nhưng tắt tiếng để không lọt vào micro." else clock(ms), color = if (v == null) Dim else Paper, style = if (v == null) Txt.bodyMedium else Txt.titleLarge.copy(fontFeatureSettings = "tnum"))
+        LinearProgressIndicator({ level.coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = Cyan, trackColor = Raised, drawStopIndicator = {})
+        Button({ if (v == null) vm.startVoice() else { vm.stopVoice(); close() } }, colors = ButtonDefaults.buttonColors(containerColor = if (v == null) Rose else Alarm)) {
+            Icon(if (v == null) Icons.Outlined.Mic else Icons.Outlined.Stop, null, Modifier.size(20.dp)); Text(if (v == null) "  Bắt đầu thu" else "  Dừng và giữ lại")
         }
     }
 }
@@ -275,60 +276,41 @@ private fun motion(vm: VideoVM, o: Overlay): List<Pair<String, @Composable () ->
 private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPip: () -> Unit, addSound: () -> Unit, voice: () -> Unit) {
     val clip = vm.clip ?: vm.pip?.clip
     val pip = vm.pip
-    LazyRow(Modifier.fillMaxWidth().background(Panel).padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-        if (vm.overlay != null) {
-            item { ToolButton(Icons.Outlined.Edit, "Sửa") { vm.openPath = false; open(VTool.TEXT) } }
-            if (vm.captionPicked) item { ToolButton(Icons.Outlined.Subtitles, "Áp cả loạt") { vm.captionStyle() } }
-            item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
-            item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
-        } else if (vm.sound != null) {
-            item { ToolButton(Icons.Outlined.ContentCut, "Tách") { vm.split() } }
-            item { ToolButton(Icons.AutoMirrored.Outlined.VolumeUp, "Âm lượng") { open(VTool.SOUND) } }
-            item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
-            item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
-        } else if (clip != null) {
-            item { ToolButton(Icons.Outlined.AutoFixHigh, "Tự động") { open(VTool.AI) } }
-            item { ToolButton(Icons.Outlined.ContentCut, "Tách") { vm.split() } }
-            if (pip != null) item { ToolButton(Icons.Outlined.OpenWith, "Vị trí") { open(VTool.PLACE) } }
-            if (pip != null) item { ToolButton(Icons.Outlined.Gesture, "Di chuyển") { open(VTool.MOVE) } }
-            item { if (clip.image) ToolButton(Icons.Outlined.Timer, "Thời lượng") { open(VTool.LENGTH) } else ToolButton(Icons.Outlined.Speed, "Tốc độ") { open(VTool.SPEED) } }
-            item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) } }
-            item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) } }
-            item { ToolButton(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) } }
-            if (pip == null) item { ToolButton(Icons.Outlined.ZoomIn, "Chuyển động") { open(VTool.GLIDE) } }
-            item { ToolButton(Icons.Outlined.Portrait, "Nền sau người") { open(VTool.MATTE) } }
-            if (clip.audio) item { ToolButton(Icons.AutoMirrored.Outlined.VolumeUp, "Âm lượng") { open(VTool.VOLUME) } }
-            if (clip.audio) item { ToolButton(Icons.Outlined.MusicNote, "Tách tiếng") { vm.detachAudio() } }
-            if (pip == null) item { ToolButton(Icons.Outlined.PauseCircle, "Dừng hình") { vm.freeze() } }
-            if (pip == null) item { ToolButton(Icons.Outlined.AspectRatio, "Khung hình") { open(VTool.FRAME) } }
-            item { ToolButton(Icons.Outlined.Rotate90DegreesCw, "Quay 90°") { vm.editClip { it.copy(turns = (it.turns + 1) % 4) } } }
-            item { ToolButton(Icons.Outlined.Flip, "Lật") { vm.editClip { it.copy(flip = !it.flip) } } }
-            if (pip != null) {
-                item { ToolButton(Icons.Outlined.Wallpaper, "Xóa phông") { open(VTool.KEY) } }
-                item { ToolButton(Icons.Outlined.ArrowUpward, "Lên hàng") { vm.edit { it.swapPips(pip.lane, 1) } } }
-                item { ToolButton(Icons.Outlined.ArrowDownward, "Xuống hàng") { vm.edit { it.swapPips(pip.lane, -1) } } }
-            } else {
-                item { ToolButton(Icons.Outlined.PictureInPicture, "Chồng lên") { vm.liftClip() } }
-                item { ToolButton(Icons.AutoMirrored.Outlined.ArrowBack, "Lên trước") { vm.edit { it.move(clip.id, -1) } } }
-                item { ToolButton(Icons.AutoMirrored.Outlined.ArrowForward, "Ra sau") { vm.edit { it.move(clip.id, 1) } } }
-            }
-            item { ToolButton(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() } }
-            item { ToolButton(Icons.Outlined.Delete, "Xóa") { vm.deleteSelected() } }
-        } else {
-            item { ToolButton(Icons.Outlined.AutoFixHigh, "Tự động") { open(VTool.AI) } }
-            item { ToolButton(Icons.Outlined.VideoLibrary, "Thêm clip", onClick = addClip) }
-            item { ToolButton(Icons.Outlined.PictureInPicture, "Chồng video", onClick = addPip) }
-            item { ToolButton(Icons.Outlined.MusicNote, "Âm thanh", onClick = addSound) }
-            item { ToolButton(Icons.Outlined.Mic, "Thu âm", onClick = voice) }
-            item { ToolButton(Icons.Outlined.Title, "Chữ") { vm.openPath = false; vm.addText(TextSpec("Chữ của bạn")); open(VTool.TEXT) } }
-            item { ToolButton(Icons.Outlined.Gesture, "Chữ theo nét") { vm.addText(TextSpec("Chữ chạy theo nét bạn vẽ", flow = Flow.RUN, lap = Flow.RUN.lap), .08f); vm.openPath = true; open(VTool.TEXT); vm.draw = VideoVM.Draw.TEXT } }
-            item { ToolButton(Icons.Outlined.Subtitles, "Phụ đề") { vm.addText(textPresets[2].spec.copy(text = "Phụ đề"), .06f, .86f); vm.openPath = false; open(VTool.TEXT) } }
-            item { ToolButton(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) } }
-            item { ToolButton(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) } }
-            item { ToolButton(Icons.Outlined.EmojiEmotions, "Nhãn dán") { open(VTool.STICKER) } }
-            item { ToolButton(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) } }
-            item { ToolButton(Icons.Outlined.AspectRatio, "Khung hình") { open(VTool.FRAME) } }
-        }
+    // Nhớ nhóm đang mở riêng cho lúc chọn clip và lúc không chọn gì
+    var free by rememberSaveable { mutableStateOf("Thêm") }
+    var cut by rememberSaveable { mutableStateOf("Cắt") }
+    val copy = Act(Icons.Outlined.ContentCopy, "Nhân đôi") { vm.duplicateSelected() }
+    val drop = Act(Icons.Outlined.Delete, "Xóa", true) { vm.deleteSelected() }
+    val split = Act(Icons.Outlined.ContentCut, "Tách") { vm.split() }
+    val auto = Group("Tự động") { open(VTool.AI) }
+    fun tint(vararg more: Act?) = Group("Màu", listOfNotNull(Act(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) }, Act(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) }, Act(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) }, *more))
+    val frame = Act(Icons.Outlined.AspectRatio, "Khung hình") { open(VTool.FRAME) }
+    when {
+        vm.overlay != null -> Dock(listOf(Group("Chữ", listOfNotNull(Act(Icons.Outlined.Edit, "Sửa") { vm.openPath = false; open(VTool.TEXT) },
+            if (vm.captionPicked) Act(Icons.Outlined.Subtitles, "Áp cả loạt") { vm.captionStyle() } else null, copy, drop))), "Chữ") { }
+        vm.sound != null -> Dock(listOf(Group("Tiếng", listOf(split, Act(Icons.AutoMirrored.Outlined.VolumeUp, "Âm lượng") { open(VTool.SOUND) }, copy, drop))), "Tiếng") { }
+        clip != null -> Dock(listOfNotNull(
+            auto,
+            Group("Cắt", listOfNotNull(split, if (clip.image) Act(Icons.Outlined.Timer, "Thời lượng") { open(VTool.LENGTH) } else Act(Icons.Outlined.Speed, "Tốc độ") { open(VTool.SPEED) },
+                if (pip == null) Act(Icons.Outlined.PauseCircle, "Dừng hình") { vm.freeze() } else null, copy, drop)),
+            tint(Act(Icons.Outlined.Portrait, "Nền sau người") { open(VTool.MATTE) }, if (pip != null) Act(Icons.Outlined.Wallpaper, "Xóa phông") { open(VTool.KEY) } else null),
+            Group("Khung", (if (pip != null) listOf(Act(Icons.Outlined.OpenWith, "Vị trí") { open(VTool.PLACE) }, Act(Icons.Outlined.Gesture, "Di chuyển") { open(VTool.MOVE) })
+                else listOf(frame, Act(Icons.Outlined.ZoomIn, "Chuyển động") { open(VTool.GLIDE) })) + listOf(
+                Act(Icons.Outlined.Rotate90DegreesCw, "Quay 90°") { vm.editClip { it.copy(turns = (it.turns + 1) % 4) } }, Act(Icons.Outlined.Flip, "Lật") { vm.editClip { it.copy(flip = !it.flip) } })),
+            if (clip.audio) Group("Tiếng", listOf(Act(Icons.AutoMirrored.Outlined.VolumeUp, "Âm lượng") { open(VTool.VOLUME) }, Act(Icons.Outlined.MusicNote, "Tách tiếng") { vm.detachAudio() })) else null,
+            Group("Thứ tự", if (pip != null) listOf(Act(Icons.Outlined.ArrowUpward, "Lên hàng") { vm.edit { it.swapPips(pip.lane, 1) } }, Act(Icons.Outlined.ArrowDownward, "Xuống hàng") { vm.edit { it.swapPips(pip.lane, -1) } })
+                else listOf(Act(Icons.AutoMirrored.Outlined.ArrowBack, "Lên trước") { vm.edit { it.move(clip.id, -1) } }, Act(Icons.AutoMirrored.Outlined.ArrowForward, "Ra sau") { vm.edit { it.move(clip.id, 1) } }, Act(Icons.Outlined.PictureInPicture, "Chồng lên") { vm.liftClip() })),
+        ), cut) { cut = it }
+        else -> Dock(listOf(
+            auto,
+            Group("Thêm", listOf(Act(Icons.Outlined.VideoLibrary, "Thêm clip", go = addClip), Act(Icons.Outlined.PictureInPicture, "Chồng video", go = addPip), Act(Icons.Outlined.MusicNote, "Âm thanh", go = addSound), Act(Icons.Outlined.Mic, "Thu âm", go = voice))),
+            Group("Chữ", listOf(
+                Act(Icons.Outlined.Title, "Chữ") { vm.openPath = false; vm.addText(TextSpec("Chữ của bạn")); open(VTool.TEXT) },
+                Act(Icons.Outlined.Gesture, "Chữ theo nét") { vm.addText(TextSpec("Chữ chạy theo nét bạn vẽ", flow = Flow.RUN, lap = Flow.RUN.lap), .08f); vm.openPath = true; open(VTool.TEXT); vm.draw = VideoVM.Draw.TEXT },
+                Act(Icons.Outlined.Subtitles, "Phụ đề") { vm.addText(textPresets[2].spec.copy(text = "Phụ đề"), .06f, .86f); vm.openPath = false; open(VTool.TEXT) },
+                Act(Icons.Outlined.EmojiEmotions, "Nhãn dán") { open(VTool.STICKER) })),
+            tint(frame),
+        ), free) { free = it }
     }
 }
 
@@ -341,7 +323,7 @@ private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, edi
     val boxes = remember { HashMap<Any?, Pair<Float, Float>>() }
     fun natural(o: Overlay) = boxes.getOrPut(o.spec ?: o.image) { FrameRenderer.overlayBox(ctx, o) }
     var trail by remember { mutableStateOf(emptyList<Offset>()) }
-    BoxWithConstraints(modifier.fillMaxWidth().clipToBounds().padding(8.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth().clipToBounds().padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         val r = ow.toFloat() / oh
         val w = min(maxWidth.value, maxHeight.value * r)
         Box(Modifier.size(w.dp, (w / r).dp)) {
@@ -388,8 +370,8 @@ private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, edi
                 val o = vm.overlay; val q = vm.pip
                 val short = min(size.width, size.height)
                 if (vm.draw != null) {
-                    drawRect(Amber, style = Stroke(2.dp.toPx()))
-                    if (trail.size > 1) drawPath(Path().apply { moveTo(trail[0].x, trail[0].y); trail.drop(1).forEach { lineTo(it.x, it.y) } }, Amber, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawRect(Rose, style = Stroke(2.dp.toPx()))
+                    if (trail.size > 1) drawPath(Path().apply { moveTo(trail[0].x, trail[0].y); trail.drop(1).forEach { lineTo(it.x, it.y) } }, Rose, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     return@Canvas
                 }
                 if (o == null && q == null) return@Canvas
@@ -398,7 +380,7 @@ private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, edi
                 val (mx, my, mr) = route.shift(now(), start, end)
                 val x0 = (o?.cx ?: q!!.cx) * size.width; val y0 = (o?.cy ?: q!!.cy) * size.height
                 val dash = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx())))
-                fun trace(pts: List<Float>, k: Float, a: Float) = drawPath(Path().apply { pts.chunked(2).forEachIndexed { i, (x, y) -> val px = x0 + (x * cos(a) - y * sin(a)) * k; val py = y0 + (x * sin(a) + y * cos(a)) * k; if (i == 0) moveTo(px, py) else lineTo(px, py) } }, Amber.copy(alpha = .8f), style = dash)
+                fun trace(pts: List<Float>, k: Float, a: Float) = drawPath(Path().apply { pts.chunked(2).forEachIndexed { i, (x, y) -> val px = x0 + (x * cos(a) - y * sin(a)) * k; val py = y0 + (x * sin(a) + y * cos(a)) * k; if (i == 0) moveTo(px, py) else lineTo(px, py) } }, Rose.copy(alpha = .8f), style = dash)
                 if (route != null) trace(route.pts, short, 0f)
                 if (now() !in start until end) return@Canvas
                 if (o?.spec?.path != null && !pv.playing && route == null) trace(o.spec.path, o.size * short, o.rot * PI.toFloat() / 180)
@@ -407,7 +389,7 @@ private fun Viewer(vm: VideoVM, p: Project, pv: Preview, modifier: Modifier, edi
                 val k = (o?.size ?: q!!.size) * short / 2
                 val hw = bw * k; val hh = bh * k; val a = rot * PI.toFloat() / 180
                 fun pt(x: Float, y: Float) = Offset(cx + x * cos(a) - y * sin(a), cy + x * sin(a) + y * cos(a))
-                drawPath(Path().apply { val c = listOf(pt(-hw, -hh), pt(hw, -hh), pt(hw, hh), pt(-hw, hh)); moveTo(c[0].x, c[0].y); c.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Amber, style = Stroke(1.5.dp.toPx()))
+                drawPath(Path().apply { val c = listOf(pt(-hw, -hh), pt(hw, -hh), pt(hw, hh), pt(-hw, hh)); moveTo(c[0].x, c[0].y); c.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Rose, style = Stroke(1.5.dp.toPx()))
             }
         }
         // Lúc vẽ nét thì nhận tay trên cả vùng xem, vì nhiều người bắt đầu từ ngoài mép khung hình

@@ -1,6 +1,6 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <!-- Khung ảnh chồng lên đoạn phim, tam giác phát ở giữa -->
-    <path android:fillColor="#3E6B63" android:pathData="M33,31h34a4,4 0,0 1,4 4v30a4,4 0,0 1,-4 4h-34a4,4 0,0 1,-4 -4v-30a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#FFB547" android:pathData="M42,40h33a4,4 0,0 1,4 4v30a4,4 0,0 1,-4 4h-33a4,4 0,0 1,-4 -4v-30a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#131417" android:pathData="M53,50.5v17a1.5,1.5 0,0 0,2.3 1.3l13.4,-8.5a1.5,1.5 0,0 0,0 -2.6l-13.4,-8.5a1.5,1.5 0,0 0,-2.3 1.3z" />
+    <path android:fillColor="#7C3AED" android:pathData="M33,31h34a4,4 0,0 1,4 4v30a4,4 0,0 1,-4 4h-34a4,4 0,0 1,-4 -4v-30a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#EC4899" android:pathData="M42,40h33a4,4 0,0 1,4 4v30a4,4 0,0 1,-4 4h-33a4,4 0,0 1,-4 -4v-30a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#0B0E17" android:pathData="M53,50.5v17a1.5,1.5 0,0 0,2.3 1.3l13.4,-8.5a1.5,1.5 0,0 0,0 -2.6l-13.4,-8.5a1.5,1.5 0,0 0,-2.3 1.3z" />
 </vector>

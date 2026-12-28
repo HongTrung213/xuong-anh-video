@@ -1,5 +1,18 @@
 package vn.xuong.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,11 +42,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -47,57 +55,119 @@ import vn.xuong.app.core.palette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-val Ink = Color(0xFF131417)
-val Panel = Color(0xFF1D1F24)
-val Raised = Color(0xFF2A2D34)
-val Line = Color(0xFF3A3E47)
-val Paper = Color(0xFFEDEBE6)
-val Dim = Color(0xFF9DA1AB)
-val Amber = Color(0xFFFFB547)
-val Jade = Color(0xFF6FB3A5)
-val Alarm = Color(0xFFFF6B5E)
+// Màu theo vai trò. Chỗ nào cần màu đều lấy từ đây, không viết mã màu riêng trong từng màn hình.
+val Ink = Color(0xFF0B0E17)
+val Panel = Color(0xFF161B28)
+val Raised = Color(0xFF232A3B)
+val Line = Color(0xFF333C52)
+/** Rãnh thanh kéo: phải nổi trên [Panel] ít nhất 3:1. */
+val Groove = Color(0xFF64718F)
+val Paper = Color(0xFFF5F7FB)
+val Dim = Color(0xFF94A3B8)
+/** Màu chính: nền của nút quan trọng nhất, viền của thứ đang chọn. Chữ đặt lên trên dùng [Ink]. */
+val Rose = Color(0xFFEC4899)
+/** Hồng nhạt hơn cho chữ và biểu tượng, để đủ tương phản trên nền tối. */
+val Blush = Color(0xFFF472B6)
+/** Nền của lựa chọn đang bật, đi kèm viền [Rose]. Nền hồng đặc chỉ dành cho nút chính. */
+val Tint = Color(0xFF45203A)
+val Sky = Color(0xFF60A5FA)
+val Violet = Color(0xFFA78BFA)
+val Cyan = Color(0xFF22D3EE)
+val Alarm = Color(0xFFF87171)
+val Shade = Color(0xB30B0E17)
 
 val BeViet = FontFamily(Font(R.font.bevietnam_regular), Font(R.font.bevietnam_medium, FontWeight.Medium), Font(R.font.bevietnam_bold, FontWeight.Bold), Font(R.font.bevietnam_black, FontWeight.Black))
 
+private fun face(size: Int, line: Int, w: FontWeight) = TextStyle(fontFamily = BeViet, fontSize = size.sp, lineHeight = line.sp, fontWeight = w)
+
+/** Năm cỡ chữ cho cả app: 28, 20, 16, 14, 12. */
+private val scale = run {
+    val big = face(28, 36, FontWeight.Black); val title = face(20, 28, FontWeight.Bold); val head = face(16, 24, FontWeight.Bold)
+    val body = face(14, 20, FontWeight.Normal); val label = face(12, 16, FontWeight.Medium)
+    Typography(headlineLarge = big, headlineMedium = big, headlineSmall = title, titleLarge = title, titleMedium = head, titleSmall = head,
+        bodyLarge = face(16, 24, FontWeight.Normal), bodyMedium = body, bodySmall = label, labelLarge = face(14, 20, FontWeight.Bold), labelMedium = label, labelSmall = label)
+}
+val Txt: Typography @Composable @ReadOnlyComposable get() = MaterialTheme.typography
+
 @Composable
 fun XuongTheme(content: @Composable () -> Unit) {
-    val base = Typography()
-    fun TextStyle.v() = copy(fontFamily = BeViet)
     MaterialTheme(
-        colorScheme = darkColorScheme(primary = Amber, onPrimary = Ink, secondary = Jade, onSecondary = Ink, secondaryContainer = Raised, onSecondaryContainer = Paper, background = Ink, onBackground = Paper, surface = Panel, onSurface = Paper,
-            surfaceVariant = Raised, onSurfaceVariant = Dim, outline = Line, error = Alarm, surfaceContainerHigh = Panel, surfaceContainer = Panel, surfaceContainerHighest = Raised),
-        typography = Typography(bodyLarge = base.bodyLarge.v(), bodyMedium = base.bodyMedium.v(), bodySmall = base.bodySmall.v(), labelLarge = base.labelLarge.v(), labelMedium = base.labelMedium.v(),
-            labelSmall = base.labelSmall.v(), titleLarge = base.titleLarge.v(), titleMedium = base.titleMedium.v(), titleSmall = base.titleSmall.v(), headlineMedium = base.headlineMedium.v(), headlineSmall = base.headlineSmall.v()),
+        colorScheme = darkColorScheme(primary = Rose, onPrimary = Ink, secondary = Violet, onSecondary = Ink, secondaryContainer = Raised, onSecondaryContainer = Paper, tertiary = Sky, onTertiary = Ink, background = Ink, onBackground = Paper, surface = Panel, onSurface = Paper,
+            surfaceVariant = Raised, onSurfaceVariant = Dim, outline = Line, error = Alarm, onError = Ink, surfaceContainerHigh = Panel, surfaceContainer = Panel, surfaceContainerLow = Panel, surfaceContainerHighest = Raised),
+        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(24.dp)),
+        typography = scale,
     ) { Surface(color = Ink, contentColor = Paper, content = content) }
 }
 
+/** Bảng mới mở thì trồi nhẹ lên từ dưới. Máy tắt hiệu ứng chuyển động thì hiện ngay. */
 @Composable
-fun ToolButton(icon: ImageVector, label: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = if (!enabled) Dim.copy(alpha = .4f) else if (active) Amber else Paper
+fun Modifier.rise(): Modifier {
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(200, easing = LinearOutSlowInEasing)) }
+    return graphicsLayer { alpha = .3f + .7f * t.value; translationY = (1 - t.value) * 24.dp.toPx() }
+}
+
+@Composable
+fun ToolButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color = Paper, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = if (enabled) tint else tint.copy(alpha = .38f)
     Column(
-        Modifier.widthIn(min = 68.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp),
+        modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, tint = c, modifier = Modifier.size(24.dp))
-        Text(label, color = c, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+        Text(label, color = c, style = Txt.labelMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+class Act(val icon: ImageVector, val label: String, val danger: Boolean = false, val go: () -> Unit)
+/** Một nhóm công cụ. Nhóm không có [acts] thì bấm vào là mở thẳng bảng của nó. */
+class Group(val label: String, val acts: List<Act> = emptyList(), val open: (() -> Unit)? = null)
+
+/**
+ * Thanh công cụ hai tầng: các nút của nhóm đang mở nằm trên, tên nhóm nằm dưới.
+ * Mỗi nhóm tối đa năm nút nên lúc nào cũng thấy đủ, không phải vuốt ngang đi tìm.
+ */
+@Composable
+fun Dock(groups: List<Group>, at: String, enabled: Boolean = true, pick: (String) -> Unit) {
+    val g = groups.find { it.label == at && it.open == null } ?: groups.first { it.open == null }
+    Column(Modifier.fillMaxWidth().background(Panel)) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp)) {
+            g.acts.forEach { a -> ToolButton(a.icon, a.label, Modifier.weight(1f), if (a.danger) Alarm else Paper, enabled, a.go) }
+        }
+        if (groups.size > 1) {
+            HorizontalDivider(color = Line)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                groups.forEach { x ->
+                    val on = x === g
+                    Row(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).selectable(on, enabled, Role.Tab) { if (x.open != null) x.open.invoke() else pick(x.label) }.padding(horizontal = 12.dp)
+                        .drawBehind { if (on) drawRoundRect(Rose, Offset(0f, size.height - 4.dp.toPx()), Size(size.width, 3.dp.toPx()), CornerRadius(2.dp.toPx())) }, verticalAlignment = Alignment.CenterVertically) {
+                        if (x.open != null) Icon(Icons.Outlined.AutoFixHigh, null, Modifier.padding(end = 6.dp).size(18.dp), tint = Blush)
+                        Text(x.label, style = Txt.labelLarge, maxLines = 1, color = if (x.open != null) Blush else if (on) Paper else Dim)
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 fun IconBtn(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = Paper, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    IconButton(onClick, modifier, enabled) { Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = .3f)) }
+    IconButton(onClick, modifier.size(48.dp), enabled) { Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = .38f)) }
 
+/** Nhìn thấy cao 40dp nhưng vùng chạm đủ 48dp. */
 @Composable
 fun Chip(text: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(if (active) Amber else Raised).clickable(onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (active) Ink else Paper, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+    val back by animateColorAsState(if (active) Tint else Raised, tween(150), label = "chip")
+    Box(modifier.heightIn(min = 48.dp).selectable(active, interactionSource = null, indication = null, role = Role.RadioButton, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(back).then(if (active) Modifier.border(1.5.dp, Rose, RoundedCornerShape(20.dp)) else Modifier).clickable(onClick = onClick).clearAndSetSemantics { }.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(text, color = Paper, style = Txt.labelLarge.copy(fontWeight = FontWeight.Medium), maxLines = 1)
+        }
+    }
 }
 
 @Composable
 fun <T> Chips(list: List<T>, label: (T) -> String, active: (T) -> Boolean, modifier: Modifier = Modifier, pick: (T) -> Unit) =
-    LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { items(list) { Chip(label(it), active(it)) { pick(it) } } }
+    LazyRow(modifier.fillMaxWidth(), rememberLazyListState(maxOf(0, list.indexOfFirst(active) - 1)), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { items(list) { Chip(label(it), active(it)) { pick(it) } } }
 
 /** Thanh kéo: chạm hai lần về giá trị gốc, không giật khi cuộn dọc. */
 @Composable
@@ -105,13 +175,14 @@ fun Slide(label: String, value: Float, range: ClosedFloatingPointRange<Float> = 
     val change by rememberUpdatedState(onChange)
     val end by rememberUpdatedState(onEnd)
     val now by rememberUpdatedState(value)
-    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 13.sp, color = Dim, modifier = Modifier.weight(1f))
-            Text(text(value), fontSize = 13.sp, color = if (value == reset) Dim else Amber, fontWeight = FontWeight.Medium)
+    val buzz = LocalHapticFeedback.current
+    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = Txt.bodyMedium, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            Text(text(value), style = Txt.labelLarge.copy(fontFeatureSettings = "tnum"), color = if (value == reset) Dim else Paper)
         }
         val span = range.endInclusive - range.start
-        Box(Modifier.fillMaxWidth().height(36.dp)
+        Box(Modifier.fillMaxWidth().height(40.dp)
             .semantics { contentDescription = label; progressBarRangeInfo = ProgressBarRangeInfo(value, range); setProgress { change(it.coerceIn(range)); end(); true } }
             .pointerInput(range, reset) {
                 val pad = 10.dp.toPx()
@@ -119,7 +190,7 @@ fun Slide(label: String, value: Float, range: ClosedFloatingPointRange<Float> = 
                 awaitEachGesture {
                     val d = awaitFirstDown()
                     val w = size.width - pad * 2
-                    fun at(x: Float) { var v = range.start + ((x - pad) / w).coerceIn(0f, 1f) * span; if (abs(v - reset) < span * .015f) v = reset; change(v) }
+                    fun at(x: Float) { var v = range.start + ((x - pad) / w).coerceIn(0f, 1f) * span; if (abs(v - reset) < span * .015f) v = reset; if (v == reset && now != reset) buzz.performHapticFeedback(HapticFeedbackType.SegmentTick); change(v) }
                     if (d.uptimeMillis - lastTap < 300) { change(reset); end(); lastTap = 0; return@awaitEachGesture }
                     val s = awaitHorizontalTouchSlopOrCancellation(d.id) { c, _ -> c.consume(); at(c.position.x) }
                     if (s != null) { horizontalDrag(s.id) { it.consume(); at(it.position.x) }; end() }
@@ -129,24 +200,26 @@ fun Slide(label: String, value: Float, range: ClosedFloatingPointRange<Float> = 
             .drawBehind {
                 val pad = 10.dp.toPx(); val w = size.width - pad * 2; val y = size.height / 2; val th = 4.dp.toPx()
                 fun x(v: Float) = pad + (v - range.start) / span * w
-                drawRoundRect(Line, Offset(pad, y - th / 2), Size(w, th), CornerRadius(th))
+                drawRoundRect(Groove, Offset(pad, y - th / 2), Size(w, th), CornerRadius(th))
                 val a = x(reset); val b = x(value)
-                drawRoundRect(Amber, Offset(minOf(a, b), y - th / 2), Size(abs(a - b), th), CornerRadius(th))
+                drawRoundRect(Rose, Offset(minOf(a, b), y - th / 2), Size(abs(a - b), th), CornerRadius(th))
                 drawCircle(Dim, 2.5.dp.toPx(), Offset(a, y))
-                drawCircle(Paper, 9.dp.toPx(), Offset(b, y))
+                drawCircle(Paper, 10.dp.toPx(), Offset(b, y))
             })
+    }
+        IconBtn(Icons.Outlined.Refresh, "Đưa $label về mức gốc", value != reset, Dim) { onChange(reset); onEnd() }
     }
 }
 
 @Composable
 fun Swatches(current: Int?, allowNone: Boolean = false, noneLabel: String = "Không", modifier: Modifier = Modifier, pick: (Int?) -> Unit) {
     var custom by remember { mutableStateOf(false) }
-    LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (allowNone) item { Chip(noneLabel, current == null) { pick(null) } }
         item { Chip("Tự chọn", custom) { custom = !custom } }
         if (custom) item { HuePicker(current ?: -1) { pick(it) } }
         items(palette) { c ->
-            Box(Modifier.size(38.dp).clip(CircleShape).background(Color(c)).border(BorderStroke(if (c == current) 3.dp else 1.dp, if (c == current) Amber else Line), CircleShape)
+            Box(Modifier.size(48.dp).padding(4.dp).clip(CircleShape).background(Color(c)).border(BorderStroke(if (c == current) 3.dp else 1.dp, if (c == current) Rose else Line), CircleShape)
                 .semantics { contentDescription = "Màu #%06X".format(c and 0xFFFFFF) }.clickable { pick(c) })
         }
     }
@@ -174,37 +247,52 @@ private fun HuePicker(current: Int, pick: (Int) -> Unit) {
 
 @Composable
 fun PanelBox(title: String, onClose: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).padding(bottom = 10.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().rise().background(Panel, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).padding(top = 4.dp, bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = Txt.titleMedium, modifier = Modifier.weight(1f).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
             trailing()
-            TextButton(onClose) { Text("Xong", color = Amber, fontWeight = FontWeight.Bold) }
+            TextButton(onClose) { Icon(Icons.Outlined.Check, null, Modifier.size(20.dp)); Text("Xong", Modifier.padding(start = 6.dp)) }
         }
         content()
     }
 }
 
-/** Ô chọn hiệu ứng có ảnh xem trước. */
+/** Câu giải thích ngắn trong bảng. */
+@Composable
+fun Hint(text: String, hot: Boolean = false, modifier: Modifier = Modifier) = Text(text, modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = if (hot) Blush else Dim, style = Txt.bodyMedium)
+
+/** Nút chính của một tờ chọn, luôn rộng hết khổ và nằm cuối. */
+@Composable
+fun MainButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Button(onClick, modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) { Text(text, style = Txt.titleMedium) }
+
+@Composable
+fun SheetTitle(text: String, note: String? = null) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Text(text, style = Txt.titleLarge, modifier = Modifier.semantics { heading() })
+    if (note != null) Text(note, style = Txt.bodyMedium, color = Dim, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** Ô chọn hiệu ứng có ảnh xem trước. Đang chọn thì có cả viền lẫn dấu tích, không chỉ khác màu. */
 @Composable
 fun FxTile(name: String, thumb: ImageBitmap?, active: Boolean, onClick: () -> Unit) {
-    Column(Modifier.width(76.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Raised).then(if (active) Modifier.border(2.5.dp, Amber, RoundedCornerShape(10.dp)) else Modifier)) {
+    Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).selectable(active, role = Role.RadioButton, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)).background(Raised).then(if (active) Modifier.border(3.dp, Rose, RoundedCornerShape(12.dp)) else Modifier)) {
             if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (active) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp).background(Rose, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = Ink) }
         }
-        Text(name, fontSize = 11.sp, lineHeight = 14.sp, color = if (active) Amber else Dim, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 4.dp).heightIn(min = 28.dp))
+        Text(name, style = Txt.labelMedium, color = if (active) Paper else Dim, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 4.dp).heightIn(min = 32.dp))
     }
 }
 
 @Composable
 fun Busy(label: String, progress: Float? = null, onCancel: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }, contentAlignment = Alignment.Center) {
-        Column(Modifier.background(Panel, RoundedCornerShape(18.dp)).padding(28.dp).widthIn(min = 200.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (progress == null) CircularProgressIndicator(color = Amber) else {
-                Text("${(progress * 100).roundToInt()}%", fontSize = 34.sp, fontWeight = FontWeight.Black)
-                LinearProgressIndicator({ progress }, Modifier.padding(top = 12.dp).width(220.dp), color = Amber, trackColor = Raised)
+    Box(Modifier.fillMaxSize().background(Color(0xCC05070C)).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }, contentAlignment = Alignment.Center) {
+        Column(Modifier.width(296.dp).background(Panel, RoundedCornerShape(24.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (progress == null) CircularProgressIndicator(trackColor = Raised) else {
+                Text("${(progress * 100).roundToInt()}%", style = Txt.headlineLarge.copy(fontFeatureSettings = "tnum"))
+                LinearProgressIndicator({ progress }, Modifier.padding(top = 12.dp).fillMaxWidth().height(6.dp), trackColor = Raised, drawStopIndicator = {})
             }
-            Text(label, Modifier.padding(top = 16.dp).widthIn(max = 240.dp), textAlign = TextAlign.Center, fontSize = 14.sp)
-            if (onCancel != null) TextButton(onCancel, Modifier.padding(top = 6.dp)) { Text("Hủy", color = Alarm) }
+            Text(label, Modifier.padding(top = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center, style = Txt.bodyMedium)
+            if (onCancel != null) FilledTonalButton(onCancel, Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 48.dp)) { Text("Hủy") }
         }
     }
 }
