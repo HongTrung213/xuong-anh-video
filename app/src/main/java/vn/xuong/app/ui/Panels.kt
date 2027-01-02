@@ -32,7 +32,7 @@ import vn.xuong.app.gl.Offscreen
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val tiles = LruCache<String, ImageBitmap>(260)
+private val tiles = LruCache<String, ImageBitmap>(320)
 
 /** Ảnh xem trước của một bộ lọc hay hiệu ứng, áp thử lên chính ảnh đang sửa. */
 @Composable
@@ -61,17 +61,20 @@ fun AdjustPanel(grade: Grade, set: (String, Grade) -> Unit) {
 }
 
 @Composable
-fun LookPanel(ctx: Context, grade: Grade, src: Bitmap?, srcKey: String, set: (String, Grade) -> Unit) {
+fun LookPanel(ctx: Context, grade: Grade, src: Bitmap?, srcKey: String, film: Boolean = false, set: (String, Grade) -> Unit) {
     val cat = remember { Catalog.get(ctx) }
-    val groups = remember { cat.looks.map { it.group }.distinct() }
-    var g by remember { mutableStateOf(cat.look(grade.look)?.group ?: groups[0]) }
+    val groups = remember(film) { cat.looks.filter { (it.film != null) == film }.map { it.group }.distinct() }
+    var g by remember(film) { mutableStateOf(cat.look(grade.look)?.group?.takeIf { it in groups } ?: groups[0]) }
     val list = cat.looks.filter { it.group == g }
+    val row = rememberLazyListState(list.indexOfFirst { it.id == grade.look }.coerceAtLeast(0))
+    var shown by remember(film) { mutableStateOf(g) }
+    LaunchedEffect(g) { if (shown != g) { shown = g; row.scrollToItem(0) } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.heightIn(min = 56.dp)) {
             if (grade.look != null) Slide("Độ đậm của ${cat.look(grade.look)?.name ?: ""}", grade.lookAmt, 0f..1f, 1f) { set("look", grade.copy(lookAmt = it)) }
-            else Hint("Chọn một bộ lọc để đổi màu cả khung hình")
+            else Hint(if (film) "Chọn một loại phim. Màu, hạt và quầng sáng đi theo từng loại." else "Chọn một bộ lọc để đổi màu cả khung hình")
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
             item { FxTile("Không", src?.asImageBitmap(), grade.look == null) { set("", grade.copy(look = null, lookAmt = 1f)) } }
             items(list, { it.id }) { l -> FxTile(l.name, tile("look:" + l.id, src, srcKey, Grade(look = l.id), emptyList()), grade.look == l.id) { set("", grade.copy(look = l.id, lookAmt = if (grade.look == l.id) grade.lookAmt else 1f)) } }
         }
@@ -81,11 +84,14 @@ fun LookPanel(ctx: Context, grade: Grade, src: Bitmap?, srcKey: String, set: (St
 
 const val MAX_FX = 4
 
+/** Nhóm hiệu ứng hạt, quầng sáng, sương và kính lọc. */
+const val LENS = "Phim và ống kính"
+
 @Composable
-fun FxPanel(ctx: Context, fx: List<FxUse>, src: Bitmap?, srcKey: String, set: (String, List<FxUse>) -> Unit) {
+fun FxPanel(ctx: Context, fx: List<FxUse>, src: Bitmap?, srcKey: String, start: String? = null, set: (String, List<FxUse>) -> Unit) {
     val cat = remember { Catalog.get(ctx) }
     val groups = remember { cat.effects.map { it.group }.distinct() }
-    var g by remember { mutableStateOf(cat.fx(fx.lastOrNull()?.id ?: "")?.group ?: groups[0]) }
+    var g by remember { mutableStateOf(start ?: cat.fx(fx.lastOrNull()?.id ?: "")?.group ?: groups[0]) }
     var focus by remember { mutableStateOf(fx.lastOrNull()?.id) }
     val cur = fx.find { it.id == focus } ?: fx.lastOrNull()
     val row = rememberLazyListState()

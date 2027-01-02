@@ -7,9 +7,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import vn.xuong.app.photo.Blend
 import vn.xuong.app.photo.Doc
+import vn.xuong.app.photo.FrameUse
 import vn.xuong.app.photo.Layer
 import vn.xuong.app.photo.Pix
 import vn.xuong.app.photo.Place
+import vn.xuong.app.photo.Region
 import vn.xuong.app.video.Project
 import java.io.File
 import java.nio.ByteBuffer
@@ -25,6 +27,7 @@ private data class LayerDto(
     val name: String, val at: Place, val pix: String? = null, val spec: TextSpec? = null, val em: Float = 100f, val mask: String? = null,
     val opacity: Float = 1f, val blend: Blend = Blend.NORMAL, val visible: Boolean = true, val locked: Boolean = false, val paint: Boolean = false,
     val grade: Grade = Grade(), val fx: List<FxUse> = emptyList(), val id: String,
+    val frame: FrameUse? = null, val region: Region? = null,
 )
 
 @Serializable
@@ -73,7 +76,7 @@ class Projects(ctx: Context) {
             return name
         }
         val dto = DocDto(doc.w, doc.h, doc.bg, doc.layers.map {
-            LayerDto(it.name, it.at, put(it.pix), it.spec, it.em, put(it.mask), it.opacity, it.blend, it.visible, it.locked, it.paint, it.grade, it.fx, it.id)
+            LayerDto(it.name, it.at, put(it.pix), it.spec, it.em, put(it.mask), it.opacity, it.blend, it.visible, it.locked, it.paint, it.grade, it.fx, it.id, it.frame, it.region)
         })
         File(dir, "project.json").writeSafely { it.write(json.encodeToString(DocDto.serializer(), dto).toByteArray()) }
         if (thumb != null) saveThumb(dir, thumb)
@@ -83,8 +86,11 @@ class Projects(ctx: Context) {
     fun loadPhoto(id: String): Doc {
         val dir = dir(false, id)
         val dto = json.decodeFromString(DocDto.serializer(), File(dir, "project.json").readText())
+        // Vùng chỉnh dùng chung ảnh với lớp gốc, nên mỗi file chỉ đọc một lần
+        val got = HashMap<String, Pix>()
         fun get(n: String?): Pix? {
             n ?: return null
+            got[n]?.let { return it }
             val f = File(dir, n)
             val b = if (n.endsWith("msk")) GZIPInputStream(f.inputStream().buffered()).use { i ->
                 val head = ByteBuffer.wrap(i.readNBytesCompat(8)); val w = head.getInt(); val h = head.getInt()
@@ -93,10 +99,10 @@ class Projects(ctx: Context) {
                 for (y in 0 until h) i.readNBytesCompat(w).copyInto(buf, y * m.rowBytes)
                 m.copyPixelsFromBuffer(ByteBuffer.wrap(buf)); m
             } else BitmapFactory.decodeFile(f.path) ?: error("Thiếu ảnh $n")
-            return Pix(b, n.substringBeforeLast('.'))
+            return Pix(b, n.substringBeforeLast('.')).also { got[n] = it }
         }
         return Doc(dto.w, dto.h, dto.bg, dto.layers.map {
-            Layer(it.name, it.at, get(it.pix), it.spec, it.em, get(it.mask), it.opacity, it.blend, it.visible, it.locked, it.paint, it.grade, it.fx, it.id)
+            Layer(it.name, it.at, get(it.pix), it.spec, it.em, get(it.mask), it.opacity, it.blend, it.visible, it.locked, it.paint, it.grade, it.fx, it.id, it.frame, it.region)
         })
     }
 

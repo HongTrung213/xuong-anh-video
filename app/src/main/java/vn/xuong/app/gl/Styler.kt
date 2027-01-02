@@ -30,7 +30,9 @@ class Styler(val cat: Catalog) {
             for (x in Adj.entries) p.f(x.uniform, grade[x])
             val l = cat.look(grade.look)
             p.f("uLook", if (l == null) 0f else grade.lookAmt)
-            if (l != null) { p.v4("uL1", l.l1); p.v3("uLs", l.shadow); p.v3("uLh", l.light); p.v3("uLg", l.gamma) }
+            if (l != null) { p.v4("uL1", l.l1); p.v3("uLs", l.shadow); p.v3("uLh", l.light); p.v3("uLg", l.gamma)
+                val m = l.film ?: PLAIN
+                p.v4("uFm", floatArrayOf(if (l.film == null) 0f else 1f, m.grain, m.halo, l.l1[3])); p.v3("uFh", m.hue); p.v3("uFs", m.sat); p.v3("uBw", m.mono) }
             p.draw()
             cur = out.tex
         }
@@ -55,6 +57,8 @@ class Styler(val cat: Catalog) {
         }
         p.use(); p.tex("uTex", 0, tex); p.draw()
     }
+
+    private companion object { val PLAIN = Film(FloatArray(3), FloatArray(3), FloatArray(3), 0f, 0f) }
 
     fun release() {
         programs.values.forEach { it.release() }; programs.clear()

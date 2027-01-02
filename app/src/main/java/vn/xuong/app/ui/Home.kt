@@ -21,7 +21,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import vn.xuong.app.core.Media
 import vn.xuong.app.photo.Cell
+import kotlinx.coroutines.launch
+import vn.xuong.app.ai.Brain
+import vn.xuong.app.ai.Vision
+import vn.xuong.app.photo.Arrange
 import vn.xuong.app.photo.Collage
+import vn.xuong.app.photo.Idea
+import vn.xuong.app.photo.Keep
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -112,36 +118,57 @@ fun Home(drafts: List<Draft>, onAuto: () -> Unit, onVideo: () -> Unit, onPhoto: 
 /** Chọn cách xếp trước khi ghép [uris]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CollageSheet(uris: List<Uri>, close: () -> Unit, go: (List<Cell>, Int, Int, Float, Int) -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
+fun CollageSheet(uris: List<Uri>, close: () -> Unit, go: (List<Uri>, List<Pair<Float, Float>>, List<Cell>, Int, Int, Float, Int) -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
     val sizes = listOf(Triple("Vuông 1:1", 1800, 1800), Triple("4:5", 1600, 2000), Triple("9:16", 1080, 1920), Triple("3:4", 1500, 2000), Triple("16:9", 1920, 1080))
     val all = remember(uris) { Collage.layouts(uris.size) }
     var cells by remember(uris) { mutableStateOf(all[0]) }
     var s by remember { mutableStateOf(sizes[1]) }
     var gap by remember { mutableFloatStateOf(.015f) }
     var c by remember { mutableIntStateOf(palette[0]) }
+    var failed by remember(uris) { mutableStateOf(false) }
     val ctx = LocalContext.current
-    val small by produceState(emptyList<ImageBitmap>(), uris) { value = withContext(Dispatchers.IO) { uris.mapNotNull { u -> runCatching { Media.load(ctx, u, 240).asImageBitmap() }.getOrNull() } } }
+    val small by produceState(emptyList<ImageBitmap?>(), uris) { value = withContext(Dispatchers.IO) { uris.map { u -> runCatching { Media.load(ctx, u, 240).asImageBitmap() }.getOrNull() } } }
+    // Ô thứ i dùng ảnh order[i]; keep là phần phải giữ của từng ảnh, có sau khi máy xem ảnh
+    var order by remember(uris) { mutableStateOf(uris.indices.toList()) }
+    var keep by remember(uris) { mutableStateOf<List<Pair<Float, Keep>>?>(null) }
+    var ideas by remember(uris) { mutableStateOf(emptyList<Idea>()) }
+    var nth by remember(uris) { mutableIntStateOf(0) }
+    var looking by remember(uris) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun suggest() { if (looking) return
+        if (ideas.isNotEmpty()) { nth = (nth + 1) % ideas.size; cells = all[ideas[nth].layout]; order = ideas[nth].order; return }
+        looking = true
+        scope.launch {
+            try {
+                val k = keep ?: withContext(Dispatchers.Default) { Brain.use(ctx) { ai -> uris.map { u -> val b = Media.load(ctx, u, 640); b.width / b.height.toFloat() to Vision.keep(ai, b) } } }.also { keep = it }
+                ideas = Arrange.ideas(k, all, s.second / s.third.toFloat()); nth = 0; cells = all[ideas[0].layout]; order = ideas[0].order
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("Xuong", "Không gợi ý được bố cục", e); failed = true } finally { looking = false }
+        }
+    }
     @Composable fun Mini(l: List<Cell>, m: Modifier) = Canvas(m.background(Color(c))) {
         val g = size.minDimension * gap
         l.forEachIndexed { i, q ->
             val x = g + q.x * (size.width - g); val y = g + q.y * (size.height - g); val w = q.w * (size.width - g) - g; val h = q.h * (size.height - g) - g
-            val b = small.getOrNull(i)
+            val at = order[i]; val b = small.getOrNull(at)
             if (b == null) drawRect(Line, Offset(x, y), Size(w, h)) else {
                 val k = maxOf(w / b.width, h / b.height); val sw = (w / k).toInt().coerceIn(1, b.width); val sh = (h / k).toInt().coerceIn(1, b.height)
-                drawImage(b, IntOffset((b.width - sw) / 2, (b.height - sh) / 2), IntSize(sw, sh), IntOffset(x.toInt(), y.toInt()), IntSize(w.toInt() + 1, h.toInt() + 1))
+                val (px, py) = Collage.corner(b.width, b.height, sw, sh, keep?.get(at)?.second?.let { it.cx to it.cy })
+                drawImage(b, IntOffset(px, py), IntSize(sw, sh), IntOffset(x.toInt(), y.toInt()), IntSize(w.toInt() + 1, h.toInt() + 1))
             }
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         SheetTitle("Ghép ${uris.size} ảnh")
         Mini(cells, Modifier.height(230.dp).aspectRatio(s.second / s.third.toFloat()))
+        FilledTonalButton({ suggest() }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 48.dp), enabled = !looking) { Icon(Icons.Outlined.AutoFixHigh, null, Modifier.size(20.dp)); Text(if (looking) "Đang xem ảnh…" else if (ideas.isEmpty()) "Gợi ý bố cục" else "Gợi ý khác (${nth + 1}/${ideas.size})", Modifier.padding(start = 8.dp)) }
+        Hint(if (failed) "Không xem được ảnh nên chưa gợi ý được. Bạn vẫn chọn kiểu xếp bên dưới như thường." else "Máy tìm khuôn mặt và chủ thể, rồi chọn cách xếp ít bị cắt mất nhất.")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
             itemsIndexed(all) { i, l -> Mini(l, Modifier.height(64.dp).aspectRatio(s.second / s.third.toFloat()).border(if (l === cells) 3.dp else 1.dp, if (l === cells) Rose else Line).semantics { contentDescription = "Kiểu xếp ${i + 1}" }.clickable { cells = l }) }
         }
-        Chips(sizes, { it.first }, { it == s }) { s = it }
+        Chips(sizes, { it.first }, { it == s }) { s = it; ideas = emptyList() }
         Slide("Khe hở", gap, 0f.. .06f, .015f, { "${(it * 1000).roundToInt()}" }) { gap = it }
         Swatches(c) { c = it ?: c }
-        MainButton("Ghép") { go(cells, s.second, s.third, gap, c) }
+        MainButton("Ghép") { go(order.map { uris[it] }, order.map { i -> keep?.get(i)?.second?.let { it.cx to it.cy } ?: (.5f to .5f) }, cells, s.second, s.third, gap, c) }
     }
 }
 

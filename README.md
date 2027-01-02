@@ -12,15 +12,21 @@ Các mô hình nằm sẵn trong app và chạy ngay trên máy, không cần m�
 
 - **Tự làm video**: chọn một loạt ảnh, video và một bài nhạc. App bỏ ảnh mờ và ảnh trùng, chọn đoạn đẹp có mặt người, xếp theo giờ chụp, cắt theo nhịp rồi thêm chuyển cảnh và màu. Kết quả mở ra trên timeline như mọi video khác; bấm Làm bản khác để dựng lại kiểu khác. Cũng có thể chọn nhiều ảnh, video trong Thư viện rồi chia sẻ sang Xưởng.
 - **Video**: Phụ đề tự động tiếng Việt, Cắt khoảng lặng, Tách cảnh, Cắt theo nhịp nhạc, Tự căn khung theo mặt, Tự chỉnh màu từng clip hoặc mọi clip, Xóa nền người, Làm mờ nền
-- **Ảnh**: Tự chỉnh, Mịn da, Làm nét và phóng 2 lần, Tách nền (người hoặc bất kỳ vật nào), Xóa vật
+- **Ảnh**: Tự chỉnh, Chỉnh mặt, Làm nét và phóng 2 lần, Tách nền (người hoặc bất kỳ vật nào), Xóa vật
 
 ## Sửa ảnh
 
 - Nhiều lớp như phần mềm chuyên nghiệp: thứ tự, độ trong, 14 kiểu hòa trộn, ẩn, khóa
-- 59 hiệu ứng, 36 bộ lọc màu, 14 thanh chỉnh màu; mọi chỉnh sửa đều đổi lại được
+- 195 màu phim giả lập (Kodak, Fuji, Agfa, CineStill, Polaroid, Lomo, phim điện ảnh, đen trắng), mỗi loại có màu, hạt và quầng sáng riêng. Màu chỉnh bằng mắt theo đặc điểm từng loại, không đo từ phim thật.
+- Hạt phim, quầng đỏ halation, kính sương trắng và đen, lọc GND, kính phân cực, tia sao
+- Chỉnh mặt: mịn da, sáng da, hồng hào, mờ quầng mắt, môi, gọn mặt, mắt to, mũi gọn, cười nhẹ
+- Chỉnh màu riêng từng vùng: hình tròn, dải chuyển, chủ thể, nền hoặc tô tay
+- Chồng phơi tối đa 3 lớp
+- 15 khung: Instax, Polaroid, phim 35mm, phim 120, viền khay quét, khung dương bản, viền trơn
+- 71 hiệu ứng, 36 bộ lọc màu, 14 thanh chỉnh màu; mọi chỉnh sửa đều đổi lại được
 - Chữ tiếng Việt với 13 phông và 14 kiểu có sẵn, biểu tượng, hình khối
 - Chữ uốn theo nét tự vẽ hoặc nét mẫu
-- Ghép 2 đến 9 ảnh vào một khung
+- Ghép 2 đến 9 ảnh vào một khung, máy gợi ý cách xếp giữ trọn khuôn mặt và chủ thể
 - Cắt, quay, xoay thẳng, lật
 - Sửa tay vùng đã tách bằng đũa thần, tẩy và khôi phục; cọ vẽ
 - Lưu JPG hoặc PNG nền trong suốt
@@ -54,6 +60,8 @@ Cần JDK 17 trở lên và Android SDK 37.
 Thư viện nghe tiếng nói trong `app/src/main/jniLibs` dựng từ whisper.cpp 1.9.6 bằng `tools/whisper/dung.sh`. Muốn thử nó trên máy tính thì dựng `tools/whisper` cho máy tính rồi thêm `-Pnghe=<thư mục chứa libnghe.so> -Pthu=<thư mục chứa long.wav>` vào lệnh kiểm tra logic. Ảnh kết quả của các mô hình nằm trong `app/build/ai`.
 
 Thêm hiệu ứng mới: viết thêm một khối `//@ mã|Tên|Nhóm|độ mạnh` trong `app/src/main/assets/gl/effects.glsl`. App tự nhận, dùng được cho cả ảnh và video.
+
+Thêm màu phim mới: viết thêm một dòng trong `films.txt` hoặc `films_bw.txt` cùng thư mục, cách ghi nằm ở đầu file.
 
 ## Thành phần bên ngoài
 

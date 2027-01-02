@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import vn.xuong.app.core.Adj
+import vn.xuong.app.photo.Keep
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.max
@@ -71,6 +72,24 @@ object Vision {
         if (sum < .008f || sum > .995f) return@use null
         val sharp = Plane(m.w, m.h, FloatArray(m.v.size) { ((m.v[it] - .3f) / .4f).coerceIn(0f, 1f) })
         Plane.refine(gray(px, g.width, g.height), sharp, max(3, max(g.width, g.height) / 130)).toAlpha()
+    }
+
+    /** Phần phải giữ khi cắt ảnh: các khuôn mặt, không có thì vật nổi bật. */
+    fun keep(ai: Brain, b: Bitmap): Keep {
+        fun weight(f: Face) = f.score * kotlin.math.sqrt(f.w * f.h)
+        val all = faces(ai, b).sortedByDescending(::weight)
+        if (all.isNotEmpty()) {
+            val f = all.filter { weight(it) > weight(all[0]) * .4f }
+            // Chừa thêm tóc và vai
+            return Keep(max(0f, f.minOf { it.cx - it.w * .85f }), max(0f, f.minOf { it.cy - it.h * .85f }), min(1f, f.maxOf { it.cx + it.w * .85f }), min(1f, f.maxOf { it.cy + it.h * 1.05f }), 1f)
+        }
+        val m = subject(ai, b); val share = m.v.count { it > .5f } / m.v.size.toFloat()
+        if (share < .008f || share > .9f) return Keep(.25f, .25f, .75f, .75f, .35f)
+        val col = FloatArray(m.w); val row = FloatArray(m.h)
+        for (i in m.v.indices) { col[i % m.w] += m.v[i]; row[i / m.w] += m.v[i] }
+        // Bỏ 4% lẻ tẻ ở mỗi đầu để một đốm nhỏ không kéo lệch cả vùng
+        fun edge(v: FloatArray, q: Float): Int { val sum = v.sum() * q; var s = 0f; return v.indexOfFirst { s += it; s >= sum }.coerceAtLeast(0) }
+        return Keep(edge(col, .04f) / m.w.toFloat(), edge(row, .04f) / m.h.toFloat(), (edge(col, .96f) + 1) / m.w.toFloat(), (edge(row, .96f) + 1) / m.h.toFloat(), .7f)
     }
 
     /** Vị trí các thanh chỉnh màu hợp với ảnh. */

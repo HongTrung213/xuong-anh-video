@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke as Outline
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -55,7 +56,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class Tool { NONE, CROP, ADJUST, LOOK, FX, TEXT, STICKER, BRUSH, CUT, REMOVE, LAYERS, AI, SKIN }
+private enum class Tool { NONE, CROP, ADJUST, LOOK, FX, TEXT, STICKER, BRUSH, CUT, REMOVE, LAYERS, AI, FACE, FILM, LENS, FRAME, EXPOSE, REGION }
+private enum class SpotTab(val label: String) { AREA("Vùng"), COLOR("Chỉnh màu"), LOOK("Bộ lọc"), FILM("Màu phim") }
 private enum class CutMode(val label: String) { ERASE("Tẩy"), RESTORE("Khôi phục"), WAND("Đũa thần") }
 
 private class Look(val scale: Float, val ox: Float, val oy: Float) {
@@ -82,19 +84,27 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
     var ratio by remember { mutableStateOf<Float?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) vm.addImage(it) }
     val doc = vm.doc
+    val pickMore = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoVM.MAX_EXPOSE - 1)) { if (it.isNotEmpty()) { vm.expose(it); tool = Tool.EXPOSE } }
+    fun moreExposures() { if (doc?.layers?.any { it.photo } != true) vm.message = "Hãy thêm một ảnh trước, rồi chồng ảnh khác lên" else if (vm.exposeLeft < 1) vm.message = "Đã đủ ${PhotoVM.MAX_EXPOSE} lớp. Bỏ bớt một lớp phơi rồi thêm lại." else pickMore.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    var spotTab by remember { mutableStateOf(SpotTab.AREA) }
 
     fun endCrop() { cropBase = null; vm.draft = null; angle = 0f; ratio = null; tool = Tool.NONE }
     // Ngừng tay vài giây là lưu nháp, để app có bị tắt ngang cũng không mất việc đang làm.
     LaunchedEffect(vm.doc) { delay(4000); vm.autosave() }
     fun exit() { scope.launch { vm.autosave(); vm.close(); onExit() } }
     LaunchedEffect(tool, vm.selected) { if (tool != Tool.TEXT) vm.draw = false }
+    // Rời bảng vùng thì chọn lại ảnh gốc, để các công cụ khác không chỉ tác động lên một vùng
+    DisposableEffect(tool) { val was = tool; onDispose { if (was == Tool.EXPOSE) vm.leaveExposures() } }
+    LaunchedEffect(tool) { if (tool == Tool.NONE && vm.current?.region != null) vm.selectPhoto() }
     BackHandler { when { vm.busy != null -> if (vm.progress != null) vm.cancelWork(); vm.draw -> vm.draw = false; tool == Tool.CROP -> endCrop(); tool != Tool.NONE -> tool = Tool.NONE; else -> exit() } }
 
-    fun focusPix() { if (vm.current == null) vm.selected = doc?.layers?.lastOrNull { it.pix != null && !it.paint }?.id ?: doc?.layers?.lastOrNull()?.id }
+    fun focusPix() { if (vm.current == null) vm.selected = doc?.layers?.lastOrNull { it.photo }?.id ?: doc?.layers?.lastOrNull()?.id }
     fun open(t: Tool) {
-        if (t in setOf(Tool.ADJUST, Tool.LOOK, Tool.FX, Tool.CUT, Tool.REMOVE)) focusPix()
-        if (t in setOf(Tool.CUT, Tool.REMOVE) && vm.current?.pix == null) doc?.layers?.lastOrNull { it.pix != null && !it.paint }?.let { vm.selected = it.id }
-        if (t in setOf(Tool.ADJUST, Tool.LOOK, Tool.FX, Tool.CUT, Tool.REMOVE) && vm.current == null) { vm.message = "Hãy thêm ảnh hoặc chữ trước"; return }
+        val color = t in setOf(Tool.ADJUST, Tool.LOOK, Tool.FILM, Tool.FX, Tool.LENS); val pixel = t in setOf(Tool.CUT, Tool.REMOVE, Tool.FACE, Tool.REGION)
+        if (color) { if (vm.current?.frame != null) vm.selectPhoto() else focusPix() }
+        if (pixel && vm.selectPhoto() == null) { vm.message = "Hãy thêm một ảnh trước"; return }
+        if (color && vm.current == null) { vm.message = "Hãy thêm ảnh hoặc chữ trước"; return }
+        if (t == Tool.REGION) spotTab = SpotTab.AREA
         if (t == Tool.CROP) { cropBase = doc; crop = Rect(0f, 0f, 1f, 1f); vm.draft = doc }
         if (t == Tool.TEXT && vm.current?.spec?.let { it.shape == null } != true) vm.addSpec(TextSpec("Chữ của bạn"), "Chữ")
         tool = t
@@ -113,7 +123,7 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
             }
 
-            Stage(vm, tool, color, size, soft, strength, cut, tol, crop, { crop = it }, ratio, Modifier.weight(1f)) { vm.openPath = false; tool = Tool.TEXT }
+            Stage(vm, tool, color, size, soft, strength, cut, tol, crop, { crop = it }, ratio, spotTab == SpotTab.AREA, Modifier.weight(1f)) { vm.openPath = false; tool = Tool.TEXT }
 
             val cur = vm.current
             val ctx = LocalContext.current
@@ -125,31 +135,41 @@ fun PhotoScreen(vm: PhotoVM, onExit: () -> Unit) {
                     if (cur != null && !cur.locked) QuickBar(vm, cur) { vm.openPath = false; tool = Tool.TEXT }
                     Dock(listOf(
                         Group("Tự động") { if (doc != null) tool = Tool.AI },
-                        Group("Chỉnh", listOf(Act(Icons.Outlined.Crop, "Cắt xoay") { open(Tool.CROP) }, Act(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(Tool.LOOK) }, Act(Icons.Outlined.Tune, "Chỉnh màu") { open(Tool.ADJUST) }, Act(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(Tool.FX) })),
+                        Group("Chỉnh", listOf(Act(Icons.Outlined.Crop, "Cắt xoay") { open(Tool.CROP) }, Act(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(Tool.LOOK) }, Act(Icons.Outlined.Tune, "Chỉnh màu") { open(Tool.ADJUST) }, Act(Icons.Outlined.FilterCenterFocus, "Chỉnh vùng") { open(Tool.REGION) }, Act(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(Tool.FX) })),
+                        Group("Phim", listOf(Act(Icons.Outlined.CameraRoll, "Màu phim") { open(Tool.FILM) }, Act(Icons.Outlined.Camera, "Ống kính") { open(Tool.LENS) }, Act(Icons.Outlined.FilterFrames, "Khung ảnh") { tool = Tool.FRAME }, Act(Icons.Outlined.Exposure, "Chồng phơi") { if (vm.exposures.isEmpty()) moreExposures() else { vm.selected = vm.exposures.last().id; tool = Tool.EXPOSE } })),
                         Group("Thêm", listOf(
                             Act(Icons.Outlined.Title, "Chữ") { vm.openPath = false; vm.selected = null; open(Tool.TEXT) },
                             Act(Icons.Outlined.Gesture, "Chữ theo nét") { vm.addSpec(TextSpec("Chữ uốn theo nét bạn vẽ"), "Chữ"); vm.openPath = true; tool = Tool.TEXT; vm.draw = true },
                             Act(Icons.Outlined.EmojiEmotions, "Nhãn dán") { tool = Tool.STICKER },
                             Act(Icons.Outlined.AddPhotoAlternate, "Thêm ảnh") { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             Act(Icons.Outlined.Brush, "Cọ vẽ") { tool = Tool.BRUSH })),
-                        Group("Tách và xóa", listOf(Act(Icons.Outlined.ContentCut, "Tách nền") { open(Tool.CUT) }, Act(Icons.Outlined.HideImage, "Xóa vật") { open(Tool.REMOVE) }, Act(Icons.Outlined.Face, "Mịn da") { focusPix(); tool = Tool.SKIN })),
+                        Group("Người và vật", listOf(Act(Icons.Outlined.ContentCut, "Tách nền") { open(Tool.CUT) }, Act(Icons.Outlined.HideImage, "Xóa vật") { open(Tool.REMOVE) }, Act(Icons.Outlined.Face, "Chỉnh mặt") { open(Tool.FACE) })),
                     ), group, doc != null) { group = it }
                 }
                 Tool.AI -> PanelBox("Tự động", { tool = Tool.NONE }) { JobList(listOf(
                     Job(Icons.Outlined.AutoFixHigh, "Tự chỉnh", "Cân sáng và màu, sửa lại được trong Chỉnh màu") { tool = Tool.NONE; vm.autoTone() },
-                    Job(Icons.Outlined.Face, "Mịn da", "Chỉ làm mịn vùng mặt, giữ mắt, môi và tóc") { focusPix(); tool = Tool.SKIN },
+                    Job(Icons.Outlined.Face, "Chỉnh mặt", "Mịn da, sáng da, mờ quầng mắt, gọn mặt, mắt to") { open(Tool.FACE) },
                     Job(Icons.Outlined.ZoomIn, "Làm nét, phóng 2 lần", "Làm rõ ảnh nhỏ hoặc hơi mờ. Ảnh lớn có thể mất vài phút.") { tool = Tool.NONE; vm.sharpen() },
                     Job(Icons.Outlined.ContentCut, "Tách nền", "Giữ người hoặc bất kỳ vật nào, bỏ phần nền") { open(Tool.CUT) },
                     Job(Icons.Outlined.HideImage, "Xóa vật", "Tô lên thứ muốn bỏ, máy vẽ lại phần nền phía sau") { open(Tool.REMOVE) },
                 )) }
-                Tool.SKIN -> PanelBox("Mịn da", { tool = Tool.NONE }) {
-                    var v by remember(cur?.pix?.id) { mutableFloatStateOf(vm.skin) }
-                    Slide("Mức mịn", v, reset = 0f, onEnd = { vm.smoothSkin(v) }) { v = it }
-                    Chips(listOf("Tắt" to 0f, "Nhẹ" to .35f, "Vừa" to .6f, "Nhiều" to .9f), { it.first }, { it.second == vm.skin }, Modifier.padding(vertical = 8.dp)) { vm.smoothSkin(it.second) }
+                Tool.FACE -> PanelBox("Chỉnh mặt", { tool = Tool.NONE }, { if (vm.touch != PhotoVM.NO_TOUCH) TextButton({ vm.touchUp(PhotoVM.NO_TOUCH) }) { Text("Đặt lại") } }) { FacePanel(vm, cur) }
+                Tool.FRAME -> FramePanel(vm) { tool = Tool.NONE }
+                Tool.EXPOSE -> PanelBox("Chồng phơi", { tool = Tool.NONE }, { if (cur != null && vm.exposures.any { it.id == cur.id }) TextButton({ vm.deleteLayer(cur.id); vm.exposures.lastOrNull()?.let { vm.selected = it.id } }) { Text("Bỏ lớp này", color = Alarm) } }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val on = vm.exposures.find { it.id == cur?.id }
+                        if (on != null) {
+                            Slide("Độ đậm của ${on.name}", on.opacity, reset = .75f) { v -> vm.editLayer("op") { it.copy(opacity = v) } }
+                            Chips(listOf(Blend.SCREEN, Blend.LIGHTEN, Blend.OVERLAY, Blend.SOFT, Blend.MULTIPLY, Blend.ADD, Blend.NORMAL), { it.label }, { it == on.blend }) { b -> vm.editLayer { it.copy(blend = b) } }
+                            Hint("Kéo trên ảnh để dời lớp đang chọn, chụm hai ngón để phóng và xoay.")
+                        } else Hint("Chọn một lớp phơi để chỉnh, hoặc chồng thêm ảnh. Tối đa ${PhotoVM.MAX_EXPOSE} lớp kể cả ảnh gốc.")
+                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { vm.exposures.forEach { l -> Chip(l.name, l.id == cur?.id) { vm.selected = l.id } }; if (vm.exposeLeft > 0) Chip("Thêm ảnh", false) { moreExposures() } }
+                    }
                 }
+                Tool.REGION -> RegionPanel(vm, cur, src, srcKey, spotTab, { spotTab = it }, cut, { cut = it }, size, { size = it }, soft, { soft = it }) { tool = Tool.NONE }
                 Tool.ADJUST -> PanelBox("Chỉnh màu · $sub", { tool = Tool.NONE }, { if (cur?.grade?.adj?.isNotEmpty() == true) TextButton({ vm.editLayer { it.copy(grade = it.grade.copy(adj = emptyMap())) } }) { Text("Đặt lại") } }) { if (cur != null) AdjustPanel(cur.grade) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
-                Tool.LOOK -> PanelBox("Bộ lọc · $sub", { tool = Tool.NONE }) { if (cur != null) LookPanel(ctx, cur.grade, src, srcKey) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
-                Tool.FX -> PanelBox("Hiệu ứng · $sub", { tool = Tool.NONE }, { if (cur?.fx?.isNotEmpty() == true) TextButton({ vm.editLayer { it.copy(fx = emptyList()) } }) { Text("Bỏ hết") } }) { if (cur != null) FxPanel(ctx, cur.fx, src, srcKey) { k, f -> vm.editLayer(k) { it.copy(fx = f) } } }
+                Tool.LOOK, Tool.FILM -> PanelBox(if (tool == Tool.FILM) "Màu phim · $sub" else "Bộ lọc · $sub", { tool = Tool.NONE }) { if (cur != null) LookPanel(ctx, cur.grade, src, srcKey, tool == Tool.FILM) { k, g -> vm.editLayer(k) { it.copy(grade = g) } } }
+                Tool.FX, Tool.LENS -> PanelBox(if (tool == Tool.LENS) "Ống kính · $sub" else "Hiệu ứng · $sub", { tool = Tool.NONE }, { if (cur?.fx?.isNotEmpty() == true) TextButton({ vm.editLayer { it.copy(fx = emptyList()) } }) { Text("Bỏ hết") } }) { if (cur != null) FxPanel(ctx, cur.fx, src, srcKey, LENS.takeIf { tool == Tool.LENS }) { k, f -> vm.editLayer(k) { it.copy(fx = f) } } }
                 Tool.TEXT -> { val s = cur?.spec; if (s == null) LaunchedEffect(Unit) { tool = Tool.NONE } else PanelBox(if (s.shape != null) "Hình khối" else "Chữ", { tool = Tool.NONE }) { TextPanel(s, PathKit(vm.draw, doc!!.w / (cur.em * cur.at.scale), cur.em * cur.at.scale / min(doc.w, doc.h), { vm.draw = true }, { v -> val px = v * min(doc.w, doc.h); vm.editLayer("tsize") { l -> val old = l.em * l.at.scale; l.copy(em = px, at = l.at.copy(scale = 1f), spec = l.spec?.copy(path = l.spec.path?.map { it * old / px })) } }), start = if (vm.openPath) "Theo nét" else null) { k, n -> vm.editLayer(k) { it.copy(spec = n, name = if (n.shape == null) n.text.lineSequence().first().take(18).ifEmpty { "Chữ" } else it.name) } } } }
                 Tool.STICKER -> PanelBox("Nhãn dán", { tool = Tool.NONE }) { StickerPanel { s, n -> vm.addSpec(s, n) } }
                 Tool.BRUSH -> PanelBox("Cọ vẽ", { tool = Tool.NONE }) {
@@ -219,6 +239,73 @@ private fun QuickBar(vm: PhotoVM, l: Layer, editText: () -> Unit) {
 }
 
 @Composable
+private fun FacePanel(vm: PhotoVM, cur: Layer?) {
+    var at by rememberSaveable { mutableStateOf(Touch.SMOOTH) }
+    var t by remember(cur?.pix?.id) { mutableStateOf(vm.touch) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Slide(at.label, t[at.ordinal], reset = 0f, onEnd = { vm.touchUp(t) }) { v -> t = t.toMutableList().apply { set(at.ordinal, v) } }
+        Hint(at.note + ". Ảnh đổi khi bạn nhấc tay.")
+        Chips(Touch.entries, { if (t[it.ordinal] > 0) it.label + " •" else it.label }, { it == at }) { at = it }
+    }
+}
+
+@Composable
+private fun FramePanel(vm: PhotoVM, close: () -> Unit) {
+    val d = vm.doc ?: return
+    val now = Frames.current(d)?.frame
+    val pic = d.layers.lastOrNull { it.photo && it.blend == Blend.NORMAL }?.pix
+    val thumbs by produceState(emptyList<androidx.compose.ui.graphics.ImageBitmap>(), pic?.id) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val s = pic?.let { tileSource(it.bmp) }; Frames.all.map { Frames.preview(it, s).asImageBitmap() } } }
+    PanelBox("Khung ảnh", close, { if (now != null) TextButton({ vm.frame(null) }) { Text("Bỏ khung") } }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Hint(if (now == null) "Ảnh được cắt vừa ô khung. Bỏ khung thì ảnh trở lại như cũ." else "Kéo ảnh để chọn phần hiện trong khung.")
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                items(Frames.all.size) { i -> val f = Frames.all[i]; FrameTile(f.name, thumbs.getOrNull(i), f.name == now?.name) { if (f.name != now?.name) vm.frame(f) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RegionPanel(vm: PhotoVM, cur: Layer?, src: android.graphics.Bitmap?, srcKey: String, tab: SpotTab, setTab: (SpotTab) -> Unit, cut: CutMode, setCut: (CutMode) -> Unit, size: Float, setSize: (Float) -> Unit, soft: Float, setSoft: (Float) -> Unit, close: () -> Unit) {
+    val r = cur?.region
+    val ctx = LocalContext.current
+    PanelBox(if (r != null) cur.name else "Chỉnh riêng một vùng", close, { if (r != null) TextButton({ val id = cur.id; vm.selectPhoto(); vm.deleteLayer(id) }) { Text("Xóa vùng", color = Alarm) } }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val spots = vm.spotsOf(cur)
+            if (r == null) {
+                Hint(if (spots.isEmpty()) "Chọn kiểu vùng, đặt lên ảnh rồi chỉnh màu riêng cho phần đó." else "Thêm vùng mới, hoặc chọn một vùng đã có để sửa.")
+                Chips(Region.Kind.entries, { it.label }, { false }) { k -> if (k == Region.Kind.HAND) setCut(CutMode.RESTORE); setTab(if (k.movable || k == Region.Kind.HAND) SpotTab.AREA else SpotTab.COLOR); vm.addSpot(k) }
+                if (spots.isNotEmpty()) Chips(spots, { it.name }, { false }) { vm.selected = it.id }
+            } else {
+                when (tab) {
+                    SpotTab.AREA -> when (r.kind) {
+                        Region.Kind.ROUND, Region.Kind.BAND -> {
+                            Slide(if (r.kind == Region.Kind.ROUND) "Cỡ vùng" else "Độ dài chuyển", r.size, .03f..1.5f, .35f) { v -> vm.setRegion { it.copy(size = v) } }
+                            if (r.kind == Region.Kind.ROUND) Slide("Mềm mép", r.soft, reset = .6f) { v -> vm.setRegion { it.copy(soft = v) } }
+                            else Slide("Góc", r.turn, -180f..180f, 0f, { "${it.roundToInt()}°" }) { v -> vm.setRegion { it.copy(turn = v) } }
+                            Hint("Phần màu hồng sẽ được chỉnh. Kéo trên ảnh để dời, chụm hai ngón để đổi cỡ.")
+                        }
+                        Region.Kind.HAND -> {
+                            Chips(listOf(CutMode.RESTORE, CutMode.ERASE), { if (it == CutMode.ERASE) "Tẩy bớt" else "Tô vùng" }, { it == if (cut == CutMode.ERASE) cut else CutMode.RESTORE }) { setCut(it) }
+                            Slide("Cỡ cọ", size, 2f..90f, 24f, { "${it.roundToInt()}" }, onChange = setSize); Slide("Độ mềm", soft, reset = .2f, onChange = setSoft)
+                        }
+                        else -> Hint("Phần màu hồng sẽ được chỉnh.")
+                    }
+                    SpotTab.COLOR -> AdjustPanel(cur.grade) { k, g -> vm.editLayer(k) { it.copy(grade = g) } }
+                    else -> LookPanel(ctx, cur.grade, src, srcKey, tab == SpotTab.FILM) { k, g -> vm.editLayer(k) { it.copy(grade = g) } }
+                }
+                HorizontalDivider(color = Line)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                    items(SpotTab.entries) { x -> Chip(x.label, x == tab) { setTab(x) } }
+                    item { Chip("Đảo vùng", false) { vm.flipRegion() } }
+                    item { Chip("Vùng khác", false) { vm.selectPhoto() } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LayersPanel(vm: PhotoVM, close: () -> Unit) {
     val d = vm.doc ?: return
     val cur = vm.current
@@ -249,7 +336,7 @@ private fun LayersPanel(vm: PhotoVM, close: () -> Unit) {
 @Composable
 private fun Stage(
     vm: PhotoVM, tool: Tool, color: Int, size: Float, soft: Float, strength: Float, cut: CutMode, tol: Float,
-    crop: Rect, setCrop: (Rect) -> Unit, ratio: Float?, modifier: Modifier, editText: () -> Unit,
+    crop: Rect, setCrop: (Rect) -> Unit, ratio: Float?, showArea: Boolean, modifier: Modifier, editText: () -> Unit,
 ) {
     var box by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -271,6 +358,7 @@ private fun Stage(
         Tool.BRUSH -> StrokeKind.PAINT
         Tool.REMOVE -> StrokeKind.REMOVE
         Tool.CUT -> when (cut) { CutMode.ERASE -> StrokeKind.ERASE; CutMode.RESTORE -> StrokeKind.RESTORE; else -> null }
+        Tool.REGION -> if (vm.current?.region?.kind == Region.Kind.HAND && showArea) when (cut) { CutMode.ERASE -> StrokeKind.ERASE; else -> StrokeKind.RESTORE } else null
         else -> null
     }
     val opts by rememberUpdatedState(listOf(color, size, soft, strength, tol))
@@ -278,7 +366,7 @@ private fun Stage(
     val ratioNow by rememberUpdatedState(ratio)
 
     Box(modifier.fillMaxWidth().clipToBounds().onSizeChanged { box = it }
-        .semantics { contentDescription = "Khung ảnh" }
+        .semantics { contentDescription = "Ảnh đang sửa" }
         .pointerInput(tool, brush, cut) {
             val slop = viewConfiguration.touchSlop
             val grab = 26.dp.toPx()
@@ -326,7 +414,28 @@ private fun Stage(
                     return@awaitEachGesture
                 }
 
-                val sel = vm.current?.takeIf { !it.locked && it.visible && tool != Tool.CUT }
+                val spot = vm.current?.takeIf { tool == Tool.REGION && it.region?.kind?.movable == true }
+                if (spot != null || tool == Tool.FRAME && zoom <= 1f) {
+                    var go = false
+                    while (true) {
+                        val e = awaitPointerEvent(); val many = e.changes.count { it.pressed } >= 2
+                        if (!go && (many || (e.changes.first().position - start).getDistance() > slop)) go = true
+                        if (go && e.changes.any { it.positionChanged() }) {
+                            val p = e.calculatePan() / v0.scale
+                            if (spot == null) vm.edit("frame") { Frames.shift(it, p.x, p.y) }
+                            else {
+                                val n = vm.render.natural(spot); val (ax, ay) = spot.at.toLayer(0f, 0f, n.x, n.y); val (bx, by) = spot.at.toLayer(p.x, p.y, n.x, n.y)
+                                val z = if (many) e.calculateZoom() else 1f; val t = if (many) e.calculateRotation() else 0f
+                                vm.setRegion { it.copy(x = (it.x + (bx - ax) / n.x).coerceIn(-.2f, 1.2f), y = (it.y + (by - ay) / n.y).coerceIn(-.2f, 1.2f), size = (it.size * z).coerceIn(.03f, 1.5f), turn = if (it.kind == Region.Kind.BAND) Doc.norm(it.turn + if (spot.at.flipX != spot.at.flipY) -t else t) else it.turn) }
+                            }
+                            e.changes.forEach { it.consume() }
+                        }
+                        if (e.changes.none { it.pressed }) break
+                    }
+                    return@awaitEachGesture
+                }
+
+                val sel = vm.current?.takeIf { !it.locked && it.visible && tool != Tool.CUT && tool != Tool.REGION && tool != Tool.FRAME }
                 val corner = sel?.let { val n = vm.render.natural(it); val (x, y) = it.at.toDoc(n.x, n.y, n.x, n.y); v0.toView(x, y) }
                 val onHandle = corner != null && (corner - start).getDistance() < grab
                 var moved = false
@@ -350,7 +459,7 @@ private fun Stage(
                     }
                     if (e.changes.none { it.pressed }) break
                 }
-                if (!moved) {
+                if (!moved && tool != Tool.REGION && tool != Tool.FRAME) {
                     val p = v0.toDoc(start)
                     if (tool == Tool.CUT && cut == CutMode.WAND) vm.wand(p.x, p.y, opts[4] as Float)
                     else {
@@ -388,7 +497,8 @@ private fun Stage(
                 drawRect(Paper, a, Size(b.x - a.x, b.y - a.y), style = Outline(1.5.dp.toPx()))
                 val g = 20.dp.toPx(); val th = 4.dp.toPx()
                 for ((p, sx, sy) in listOf(Triple(a, 1, 1), Triple(Offset(b.x, a.y), -1, 1), Triple(Offset(a.x, b.y), 1, -1), Triple(b, -1, -1))) { drawLine(Rose, p, p + Offset(g * sx, 0f), th); drawLine(Rose, p, p + Offset(0f, g * sy), th) }
-            } else if (tool != Tool.BRUSH && tool != Tool.REMOVE && !vm.compare) {
+            } else if (tool == Tool.REGION) { if (!vm.compare) vm.current?.takeIf { it.region != null }?.let { area(it, v, showArea) }
+            } else if (tool != Tool.BRUSH && tool != Tool.REMOVE && tool != Tool.FRAME && !vm.compare) {
                 val l = vm.current
                 if (l != null && !l.locked && l.visible) {
                     val n = vm.render.natural(l)
@@ -401,6 +511,24 @@ private fun Stage(
             finger?.let { drawCircle(Color.White, size.dp.toPx() / 2, it, style = Outline(1.5.dp.toPx())) }
         }
     }
+}
+
+/** Tô hồng phần đang được chỉnh và vẽ đường viền của vùng. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.area(l: Layer, v: Look, tint: Boolean) {
+    val r = l.region ?: return; val b = l.pix?.bmp ?: return; val w = b.width.toFloat(); val h = b.height.toFloat()
+    fun pt(x: Float, y: Float) = l.at.toDoc(x, y, w, h).let { v.toView(it.first, it.second) }
+    val m = l.mask?.bmp
+    if (tint && m != null) { val o = pt(w / 2, h / 2); val k = l.at.scale * v.scale
+        withTransform({ translate(o.x, o.y); rotate(l.at.rot, Offset.Zero); scale(if (l.at.flipX) -1f else 1f, if (l.at.flipY) -1f else 1f, Offset.Zero) }) {
+            drawImage(m.asImageBitmap(), dstOffset = IntOffset((-w * k / 2).roundToInt(), (-h * k / 2).roundToInt()), dstSize = IntSize(max(1, (w * k).roundToInt()), max(1, (h * k).roundToInt())), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Rose.copy(alpha = .38f)))
+        } }
+    if (!r.kind.movable) return
+    val s = r.size * min(w, h); val c = pt(r.x * w, r.y * h); val thin = Outline(1.5.dp.toPx()); val px = s * l.at.scale * v.scale
+    if (r.kind == Region.Kind.ROUND) { drawCircle(Color.Black.copy(alpha = .5f), px, c, style = Outline(3.5.dp.toPx())); drawCircle(Color.White, px, c, style = thin) }
+    else { val a = r.turn * PI.toFloat() / 180; val dx = kotlin.math.cos(a); val dy = kotlin.math.sin(a); val far = hypot(w, h)
+        for (q in listOf(-.5f, 0f, .5f)) { val x = r.x * w - dy * s * q; val y = r.y * h + dx * s * q
+            for ((col, t) in listOf(Color.Black.copy(alpha = .5f) to 3.5f, Color.White to 1.5f)) drawLine(col.copy(alpha = col.alpha * if (q == 0f) 1f else .6f), pt(x - dx * far, y - dy * far), pt(x + dx * far, y + dy * far), t.dp.toPx()) } }
+    drawCircle(Ink, 7.dp.toPx(), c); drawCircle(Rose, 5.dp.toPx(), c)
 }
 
 private fun snap(a: Float): Float { val n = Doc.norm(a); for (k in intArrayOf(-180, -90, 0, 90, 180)) if (abs(n - k) < 3f) return Doc.norm(k.toFloat()); return n }

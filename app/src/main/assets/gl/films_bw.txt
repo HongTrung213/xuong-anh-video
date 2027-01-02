@@ -1,0 +1,49 @@
+# Phim đen trắng: mã|tên|nhóm|sáng đậm phai|trọng số đỏ lục lam|ám vùng tối|ám vùng sáng|hạt quầng
+trix|Tri-X 400|Đen trắng|0 30 3|32 50 18|0 0 0|0 0 0|36 0
+trixp|Tri-X đẩy 1600|Đen trắng|-2 58 2|34 50 16|0 0 0|0 0 0|58 0
+trix320|Tri-X 320|Đen trắng|3 16 5|30 50 20|1 0 0|1 1 0|26 0
+tmax100|T-Max 100|Đen trắng|1 20 0|30 52 18|0 0 1|0 0 0|7 0
+tmax400|T-Max 400|Đen trắng|1 24 1|32 50 18|0 0 1|0 0 0|18 0
+tmax3200|T-Max P3200|Đen trắng|1 34 9|34 48 18|0 0 0|0 0 0|70 4
+plusx|Plus-X 125|Đen trắng|3 18 3|34 48 18|1 0 0|1 1 0|16 0
+panatomic|Panatomic-X 32|Đen trắng|1 26 0|36 46 18|1 1 0|1 1 0|4 0
+doublex|Double-X 5222|Đen trắng|1 26 6|30 46 24|0 0 1|1 1 0|38 0
+techpan|Technical Pan 25|Đen trắng|-1 46 0|48 36 16|0 0 0|0 0 0|2 0
+bw400cn|BW400CN|Đen trắng|5 6 6|32 50 18|3 1 -1|3 2 -1|14 0
+hie|HIE hồng ngoại|Đen trắng|6 42 2|60 90 -50|0 0 0|0 0 0|44 60
+bwxx|CineStill BwXX|Đen trắng|0 30 5|30 46 24|0 0 1|0 0 0|36 30
+hp5|HP5 Plus 400|Đen trắng|3 14 6|30 50 20|0 0 0|0 0 0|32 0
+hp5p|HP5 đẩy 1600|Đen trắng|0 44 5|32 50 18|0 0 0|0 0 0|56 0
+fp4|FP4 Plus 125|Đen trắng|1 24 2|28 52 20|0 0 0|1 0 0|14 0
+panf|Pan F Plus 50|Đen trắng|0 38 0|28 52 20|0 0 0|0 0 0|5 0
+delta100|Delta 100|Đen trắng|0 28 1|26 50 24|0 0 1|0 0 1|8 0
+delta400|Delta 400|Đen trắng|1 28 3|28 50 22|0 0 1|0 0 0|24 0
+delta3200|Delta 3200|Đen trắng|4 16 12|30 48 22|0 0 1|0 0 0|78 4
+xp2|XP2 Super|Đen trắng|6 16 3|34 48 18|2 0 2|2 1 0|12 0
+sfx200|SFX 200 lọc đỏ|Đen trắng|-2 40 2|82 28 -10|0 0 0|0 0 0|28 0
+ortho80|Ortho Plus 80|Đen trắng|2 32 2|2 58 40|0 0 0|0 0 0|9 0
+kent100|Kentmere 100|Đen trắng|2 18 5|32 48 20|0 1 0|0 0 0|18 0
+kent400|Kentmere 400|Đen trắng|2 20 8|32 48 20|0 1 0|0 0 0|40 0
+acros|Neopan Acros 100|Đen trắng|0 30 0|22 54 24|0 0 1|0 0 1|5 0
+neopan400|Neopan 400|Đen trắng|0 34 2|28 52 20|0 0 1|0 0 1|28 0
+neopan1600|Neopan 1600|Đen trắng|-2 62 1|32 50 18|0 0 1|0 0 0|48 0
+fp3000|Fuji FP-3000B|Đen trắng|3 34 4|34 46 20|1 1 2|2 1 -1|14 0
+apx100|Agfa APX 100|Đen trắng|1 26 1|26 54 20|0 0 0|1 1 0|13 0
+apx400|Agfa APX 400|Đen trắng|1 28 5|30 52 18|0 0 0|1 1 0|36 0
+scala|Agfa Scala 200|Đen trắng|-2 48 0|30 52 18|1 0 1|0 0 0|12 0
+rolleiir|Rollei hồng ngoại|Đen trắng|2 50 0|70 75 -45|0 0 0|0 0 0|16 20
+rpx25|Rollei RPX 25|Đen trắng|0 34 0|36 48 16|0 0 0|0 0 0|3 0
+retro80s|Rollei Retro 80S|Đen trắng|-3 52 0|50 38 12|0 0 0|0 0 0|6 0
+foma100|Fomapan 100|Đen trắng|2 22 6|36 44 20|1 1 0|2 1 0|22 0
+foma200|Fomapan 200|Đen trắng|1 26 5|34 46 20|1 1 0|2 1 0|27 0
+foma400|Fomapan 400|Đen trắng|2 20 12|38 42 20|1 1 0|2 1 0|46 8
+p30|Ferrania P30|Đen trắng|-2 54 0|24 52 24|0 0 1|0 0 0|12 0
+lady|Lomography Lady Grey|Đen trắng|2 22 7|31 51 18|0 0 1|1 1 1|42 0
+berlin|Berlin Kino 400|Đen trắng|0 36 8|30 46 24|0 1 2|1 1 0|44 0
+potsdam|Potsdam Kino 100|Đen trắng|4 8 10|30 46 24|0 1 2|1 1 0|16 0
+pol665|Polaroid 665|Đen trắng|2 18 8|26 50 24|3 2 1|3 2 -2|8 0
+polbw600|Polaroid B&W 600|Đen trắng|4 24 14|32 48 20|3 2 4|4 3 -2|15 0
+instaxmono|Instax Monochrome|Đen trắng|5 30 5|30 50 20|-1 0 2|0 0 1|6 0
+selen|Bạc nhuộm selen|Đen trắng|0 32 0|30 50 20|4 -1 4|1 0 0|10 0
+cyano|Cyanotype|Đen trắng|4 24 4|10 40 50|-10 2 22|-4 1 2|10 0
+tintype|Ảnh bản thiếc|Đen trắng|-4 40 6|-6 36 70|3 2 0|4 2 -4|20 0

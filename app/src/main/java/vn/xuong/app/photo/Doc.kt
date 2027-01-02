@@ -62,9 +62,26 @@ data class Layer(
     val grade: Grade = Grade(),
     val fx: List<FxUse> = emptyList(),
     val id: String = newId(),
-)
+    /** Có giá trị thì đây là lớp khung ảnh. */
+    val frame: FrameUse? = null,
+    /** Có giá trị thì đây là vùng chỉnh riêng của lớp [Region.from]. */
+    val region: Region? = null,
+) {
+    /** Lớp ảnh thường, không phải nét vẽ, khung hay vùng chỉnh. */
+    val photo get() = pix != null && !paint && frame == null && region == null
+}
 
 data class Doc(val w: Int, val h: Int, val bg: Int = 0, val layers: List<Layer> = emptyList()) {
+    /** Vùng chỉnh luôn đi theo ảnh gốc của nó, và mất theo khi ảnh bị xóa. */
+    fun synced(): Doc {
+        if (layers.none { it.region != null }) return this
+        return copy(layers = layers.mapNotNull { l -> val r = l.region ?: return@mapNotNull l; val s = layer(r.from)
+            if (s?.pix == null) null else if (s.pix == l.pix && s.at == l.at) l else l.copy(pix = s.pix, at = s.at) })
+    }
+
+    /** Chỗ đặt một lớp mới nằm ngay trên ảnh [id] và các vùng chỉnh của nó. */
+    fun above(id: String) = layers.indexOfLast { it.id == id || it.region?.from == id } + 1
+
     fun layer(id: String?) = layers.find { it.id == id }
     fun update(id: String, f: (Layer) -> Layer) = copy(layers = layers.map { if (it.id == id) f(it) else it })
 

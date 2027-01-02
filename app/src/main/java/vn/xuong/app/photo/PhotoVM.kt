@@ -95,7 +95,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
 
     private fun begin(newId: String, d: Doc) {
         id = newId; doc = d; undo = emptyList(); redo = emptyList(); draft = null; live = null; lastKey = ""
-        selected = d.layers.lastOrNull()?.id
+        selected = null; fixSelection()
     }
 
     fun openPhoto(uri: Uri) { close(); work("Mở ảnh") {
@@ -104,8 +104,8 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
     } }
 
     /** Ghép nhiều ảnh thành một khung. Mỗi ảnh vẫn là một lớp riêng nên sửa tiếp được. */
-    fun collage(uris: List<Uri>, cells: List<Cell>, w: Int, h: Int, gap: Float, color: Int) { close(); work("Ghép ảnh") {
-        val d = withContext(Dispatchers.IO) { Collage.build(uris.map { Media.load(ctx, it, 1600) }, cells, w, h, gap, color) }
+    fun collage(uris: List<Uri>, eyes: List<Pair<Float, Float>>, cells: List<Cell>, w: Int, h: Int, gap: Float, color: Int) { close(); work("Ghép ảnh") {
+        val d = withContext(Dispatchers.IO) { Collage.build(uris.map { Media.load(ctx, it, 1600) }, cells, w, h, gap, color, eyes) }
         begin(newId(), d); selected = null
     } }
 
@@ -142,7 +142,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
     fun edit(key: String = "", f: (Doc) -> Doc) {
         val d = doc ?: return
         val now = System.currentTimeMillis()
-        val n = f(d)
+        val n = f(d).synced()
         if (n == d) return
         if (key.isEmpty() || key != lastKey || now - lastAt > 1200) { undo = trim(undo + d); redo = emptyList() }
         lastKey = key; lastAt = now
@@ -160,7 +160,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
 
     fun undo() { val d = doc ?: return; val p = undo.lastOrNull() ?: return; undo = undo.dropLast(1); redo = redo + d; doc = p; lastKey = ""; fixSelection() }
     fun redo() { val d = doc ?: return; val p = redo.lastOrNull() ?: return; redo = redo.dropLast(1); undo = undo + d; doc = p; lastKey = ""; fixSelection() }
-    private fun fixSelection() { if (doc?.layer(selected) == null) selected = doc?.layers?.lastOrNull()?.id }
+    private fun fixSelection() { if (doc?.layer(selected) == null) selected = doc?.layers?.let { l -> (l.lastOrNull { it.frame == null && it.region == null } ?: l.lastOrNull())?.id } }
 
     val current get() = doc?.layer(selected)
     fun editLayer(key: String = "", f: (Layer) -> Layer) { val s = selected ?: return; edit(if (key.isEmpty()) "" else "$key:$s") { it.update(s, f) } }
@@ -176,7 +176,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
 
     fun addSpec(s: TextSpec, name: String) { val d = doc ?: return; add(Layer(name, Place(d.w / 2f, d.h / 2f), spec = s, em = min(d.w, d.h) * .11f)) }
 
-    fun deleteLayer(lid: String) { edit { d -> d.copy(layers = d.layers.filter { it.id != lid }) }; fixSelection() }
+    fun deleteLayer(lid: String) { edit { d -> if (d.layer(lid)?.frame != null) Frames.clear(d) else d.copy(layers = d.layers.filter { it.id != lid }) }; fixSelection() }
     fun duplicate(lid: String) {
         val d = doc ?: return
         val i = d.layers.indexOfFirst { it.id == lid }; if (i < 0) return
@@ -191,7 +191,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
 
     /** Layer nào nằm dưới điểm chạm, tính từ trên xuống. */
     fun hit(x: Float, y: Float): Layer? = doc?.layers?.lastOrNull { l ->
-        if (!l.visible || l.paint) return@lastOrNull false
+        if (!l.visible || l.paint || l.frame != null || l.region != null) return@lastOrNull false
         val n = render.natural(l); val (px, py) = l.at.toLayer(x, y, n.x, n.y)
         val m = if (l.spec != null) l.em * .15f else 0f
         px in -m..n.x + m && py in -m..n.y + m
@@ -202,6 +202,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
     /** Layer sẽ nhận nét cọ. Vẽ luôn vào một layer vẽ riêng để không đụng ảnh gốc. */
     fun strokeTarget(kind: StrokeKind): Layer? {
         val d = doc ?: return null
+        if (kind == StrokeKind.REMOVE) selectPhoto()
         val cur = current
         if (kind == StrokeKind.PAINT) {
             if (cur?.paint == true) return cur
@@ -211,7 +212,7 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
             val l = Layer("Nét vẽ", Place(d.w / 2f, d.h / 2f, 1f / k), Pix(b), paint = true)
             add(l); return l
         }
-        val l = cur ?: d.layers.lastOrNull { it.pix != null }?.also { selected = it.id } ?: return null
+        val l = cur ?: d.layers.lastOrNull { it.photo }?.also { selected = it.id } ?: return null
         if (l.pix != null) return l
         val spec = l.spec ?: return null
         val b = SpecDraw.get(ctx).render(spec, l.em * l.at.scale)
@@ -263,7 +264,10 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
 
     // --- tự động ---
 
-    private fun picture(): Pair<Layer, Pix>? { val l = current?.takeIf { it.pix != null } ?: doc?.layers?.lastOrNull { it.pix != null && !it.paint }; val p = l?.pix; if (l == null || p == null) { message = "Hãy mở hoặc thêm một ảnh trước"; return null }; selected = l.id; return l to p }
+    /** Chọn lớp ảnh sẽ nhận việc: ảnh đang chọn, ảnh gốc của vùng đang chọn, hoặc ảnh trên cùng. */
+    fun selectPhoto(): Layer? { val d = doc ?: return null; val c = current; val l = (c?.region?.let { d.layer(it.from) } ?: c)?.takeIf { it.photo } ?: d.layers.lastOrNull { it.photo && !it.name.startsWith(EXPOSE) } ?: d.layers.lastOrNull { it.photo }; if (l != null) selected = l.id; return l }
+
+    private fun picture(): Pair<Layer, Pix>? { val l = selectPhoto(); val p = l?.pix; if (l == null || p == null) { message = "Hãy mở hoặc thêm một ảnh trước"; return null }; return l to p }
 
     fun autoTone() { val (l, p) = picture() ?: return; work("Đang tự chỉnh") {
         val t = withContext(Dispatchers.Default) { Brain.use(ctx) { Vision.tone(ctx, it, p.bmp) } }
@@ -286,19 +290,71 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Ảnh trước khi làm mịn, để kéo thanh nhiều lần vẫn tính từ bản đầu. */
-    private class Skin(val base: Pix, val last: Pix, val amount: Float)
+    /** Ảnh trước khi chỉnh mặt, để kéo thanh nhiều lần vẫn tính từ bản đầu. */
+    private class Skin(val base: Pix, val last: Pix, val touch: List<Float>, val faces: List<vn.xuong.app.ai.Face>)
     private val skins = HashMap<String, Skin>()
-    val skin: Float get() { val l = current ?: return 0f; return skins[l.id]?.takeIf { it.last == l.pix }?.amount ?: 0f }
+    val touch: List<Float> get() { val l = current; return skins[l?.id]?.takeIf { it.last == l?.pix }?.touch ?: NO_TOUCH }
 
-    fun smoothSkin(v: Float) { val (l, p) = picture() ?: return; val base = skins[l.id]?.takeIf { it.last == p }?.base ?: p
-        work("Đang làm mịn da") {
-            val b = if (v <= 0) base else withContext(Dispatchers.Default) {
-                val f = Brain.use(ctx) { Vision.faces(it, base.bmp) }; if (f.isEmpty()) null else Pix(Vision.smooth(base.bmp, f, v)) }
-            if (b == null) { message = "Không thấy khuôn mặt nào trong ảnh"; return@work }
-            skins[l.id] = Skin(base, b, v); edit { d -> d.update(l.id) { it.copy(pix = b) } }
+    fun touchUp(t: List<Float>) { val (l, p) = picture() ?: return; val old = skins[l.id]?.takeIf { it.last == p }; val base = old?.base ?: p
+        if (t == (old?.touch ?: NO_TOUCH)) return
+        work("Đang chỉnh mặt") {
+            val f = old?.faces ?: withContext(Dispatchers.Default) { Brain.use(ctx) { Vision.faces(it, base.bmp) } }
+            if (f.isEmpty()) { message = "Không thấy khuôn mặt nào trong ảnh"; return@work }
+            val b = if (t == NO_TOUCH) base else withContext(Dispatchers.Default) { Pix(Beauty.apply(base.bmp, f, t)) }
+            skins[l.id] = Skin(base, b, t, f); edit { d -> d.update(l.id) { it.copy(pix = b) } }
         }
     }
+
+    // --- khung, chồng phơi, chỉnh theo vùng ---
+
+    fun frame(f: FrameDef?) { if (doc == null) return; work("Đang lồng khung") {
+        val d = doc ?: return@work
+        val n = withContext(Dispatchers.Default) { if (f == null) Frames.clear(d) else Frames.put(d, f) }
+        edit { n }; fixSelection()
+    } }
+
+    /** Xong phần chồng phơi thì trả việc về ảnh gốc, để bước chỉnh sau không rơi vào ảnh phơi. */
+    fun leaveExposures() { if (exposures.any { it.id == selected }) { selected = null; selectPhoto() } }
+
+    val exposures get() = doc?.layers?.filter { it.name.startsWith(EXPOSE) }.orEmpty()
+    /** Còn chồng thêm được mấy ảnh. */
+    val exposeLeft get() = MAX_EXPOSE - 1 - exposures.size
+
+    /** Chồng thêm ảnh lên ảnh đang có, như chụp nhiều lần trên một kiểu phim. */
+    fun expose(uris: List<Uri>) = work("Đang chồng ảnh") {
+        val pics = withContext(Dispatchers.IO) { uris.take(exposeLeft).map { Pix(Media.load(ctx, it, maxSide * 3 / 4)) } }
+        for (p in pics) {
+            val d = doc ?: return@work; val n = (2..MAX_EXPOSE).first { i -> exposures.none { it.name == "$EXPOSE$i" } }
+            val l = Layer("$EXPOSE$n", Place(d.w / 2f, d.h / 2f, max(d.w / p.bmp.width.toFloat(), d.h / p.bmp.height.toFloat())), p, blend = Blend.SCREEN, opacity = .75f)
+            // Nằm trên các ảnh nhưng dưới chữ và khung
+            val at = d.layers.lastOrNull { it.photo }?.let { d.above(it.id) } ?: 0
+            edit { x -> x.copy(layers = x.layers.toMutableList().apply { add(at, l) }) }; selected = l.id
+        }
+    }
+
+    fun spotsOf(l: Layer?): List<Layer> { val id = l?.region?.from ?: l?.id ?: return emptyList(); return doc?.layers?.filter { it.region?.from == id }.orEmpty() }
+
+    /** Thêm một vùng chỉnh riêng lên ảnh đang chọn. */
+    fun addSpot(kind: Region.Kind) { val (l, p) = picture() ?: return; val r = Region(kind, l.id)
+        fun put(m: Pix) { val n = (1..99).first { i -> spotsOf(l).none { it.name.startsWith("Vùng $i ") } }
+            val s = Layer("Vùng $n · ${kind.label}", l.at, p, mask = m, locked = true, region = r)
+            edit { d -> d.copy(layers = d.layers.toMutableList().apply { add(d.above(l.id), s) }) }; selected = s.id }
+        when (kind) {
+            Region.Kind.ROUND, Region.Kind.BAND -> put(r.mask(p.bmp.width, p.bmp.height))
+            Region.Kind.HAND -> put(Pix(Ops.freshMask(p, 0)))
+            else -> work("Đang tìm chủ thể") {
+                val m = withContext(Dispatchers.Default) { Ops.cutout(ctx, p, false)?.let { if (kind == Region.Kind.BACK) Ops.invert(p, it) else it } }
+                if (m == null) message = "Không thấy vật nào nổi bật trong ảnh. Hãy dùng Hình tròn hoặc Tô tay." else put(m)
+            }
+        }
+    }
+
+    fun setRegion(f: (Region) -> Region) = editLayer("region") { l -> val r = l.region?.let(f); val p = l.pix
+        if (r == null || p == null || r == l.region) l else l.copy(region = r, mask = if (r.kind.movable) r.mask(p.bmp.width, p.bmp.height) else l.mask) }
+
+    /** Đổi phần trong thành phần ngoài của vùng đang chọn. */
+    fun flipRegion() { val l = current ?: return; if (l.region?.kind?.movable == true) setRegion { it.copy(flip = !it.flip) } else invertMask() }
+
     fun wand(x: Float, y: Float, tol: Float) = maskWork("Đũa thần") { l, p ->
         val (px, py) = l.at.toLayer(x, y, p.bmp.width.toFloat(), p.bmp.height.toFloat())
         if (px < 0 || py < 0 || px >= p.bmp.width || py >= p.bmp.height) l.mask ?: Pix(Ops.freshMask(p)) else Ops.wand(p, l.mask, px, py, tol)
@@ -314,10 +370,10 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
             val m = withContext(Dispatchers.Default) { Ops.cutout(ctx, p, true) }
             if (m == null) { message = "Không tìm thấy người trong ảnh"; return@work }
             edit { d ->
-                val i = d.layers.indexOfFirst { it.id == l.id }
+                val i = d.layers.indexOfFirst { it.id == l.id }; val j = d.above(l.id)
                 d.copy(layers = d.layers.toMutableList().apply {
                     set(i, l.copy(name = "Nền mờ", fx = l.fx + FxUse("blur", .3f)))
-                    add(i + 1, l.copy(id = newId(), name = "Người", mask = m, locked = true))
+                    add(j, l.copy(id = newId(), name = "Người", mask = m, locked = true))
                 })
             }
         }
@@ -340,5 +396,10 @@ class PhotoVM(app: Application) : AndroidViewModel(app) {
         autosave()
     }
 
-    companion object { const val VIEW = 1440 }
+    companion object {
+        const val VIEW = 1440
+        const val MAX_EXPOSE = 3
+        private const val EXPOSE = "Phơi "
+        val NO_TOUCH = List(Touch.entries.size) { 0f }
+    }
 }

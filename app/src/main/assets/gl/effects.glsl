@@ -128,6 +128,55 @@ vec4 fx(vec2 uv) {
   for (int k = 0; k < 4; k++) { float K = float(k); vec2 q = p * (5.0 + K * 3.0); q.y -= uTime * (1.2 + 0.4 * K); q.x += sin(q.y * 1.3 + K) * 0.4 + K * 2.7; vec2 g = floor(q); vec2 h = hash2(g + K * 3.0); float d = length(fract(q) - 0.2 - 0.6 * h); s += mix(vec3(1.0, 0.25, 0.05), vec3(1.0, 0.75, 0.25), h.x) * (smoothstep(0.07, 0.0, d) * 1.5 + smoothstep(0.2, 0.0, d) * 0.35) * step(0.55, h.y); }
   s += vec3(0.9, 0.25, 0.04) * smoothstep(0.55, 0.0, uv.y) * (0.25 + 0.35 * fbm(vec2(uv.x * 4.0, uv.y * 3.0 - uTime))); return vec4(screen(c.rgb, s * uAmt), c.a);
 }
+//@ fgrain|Hạt phim mịn|Phim và ống kính|0.5
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec2 p = uv * uRes / min(uRes.x, uRes.y) * 640.0 + floor(fract(uTime) * 24.0) * 17.3;
+  float n = noise(p) * 0.6 + noise(p * 2.1 + 31.7) * 0.4 - 0.5, l = lum(c.rgb); return vec4(c.rgb + n * (0.35 + 0.65 * (1.0 - abs(l * 2.0 - 1.0))) * 0.5 * uAmt * c.a, c.a);
+}
+//@ cgrain|Hạt phim màu|Phim và ống kính|0.5
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec2 p = uv * uRes / min(uRes.x, uRes.y) * 420.0 + floor(fract(uTime) * 24.0) * 17.3; float l = lum(c.rgb);
+  vec3 n = vec3(noise(p), noise(p + 91.7), noise(p + 203.1)) - 0.5; n = mix(vec3(dot(n, vec3(0.333))), n, 0.7); return vec4(c.rgb + n * (0.4 + 0.6 * (1.0 - l)) * 0.5 * uAmt * c.a, c.a);
+}
+//@ halation|Quầng đỏ halation|Phim và ống kính|0.6
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec2 px = min(uRes.x, uRes.y) / uRes; float a = 0.0, b = 0.0;
+  for (int i = 1; i <= 36; i++) { float f = float(i), t = f * 2.39996; vec2 d = px * sqrt(f / 36.0) * vec2(cos(t), sin(t)); a += smoothstep(0.7, 1.0, lum(T(uv + d * 0.022).rgb)); b += smoothstep(0.7, 1.0, lum(T(uv + d * 0.06).rgb)); }
+  return vec4(screen(c.rgb, (vec3(1.0, 0.26, 0.06) * a + vec3(0.8, 0.1, 0.03) * b) / 36.0 * 1.5 * uAmt * c.a), c.a);
+}
+//@ whitemist|Kính sương trắng|Phim và ống kính|0.5
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec2 px = min(uRes.x, uRes.y) / uRes; vec3 s = vec3(0.0);
+  for (int i = 1; i <= 40; i++) { float f = float(i), t = f * 2.39996; vec3 n = T(uv + px * 0.11 * sqrt(f / 40.0) * vec2(cos(t), sin(t))).rgb; s += n * (0.35 + 0.65 * smoothstep(0.3, 0.9, lum(n))); }
+  s /= 40.0; vec3 r = screen(c.rgb, s * 0.75); r = r * 0.93 + 0.05 * c.a; return vec4(mix(c.rgb, r, uAmt), c.a);
+}
+//@ blackmist|Kính sương đen|Phim và ống kính|0.5
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec2 px = min(uRes.x, uRes.y) / uRes; vec3 s = vec3(0.0);
+  for (int i = 1; i <= 40; i++) { float f = float(i), t = f * 2.39996; vec3 n = T(uv + px * 0.09 * sqrt(f / 40.0) * vec2(cos(t), sin(t))).rgb; s += n * smoothstep(0.5, 0.95, lum(n)); }
+  s /= 40.0; vec3 r = screen(c.rgb * 0.94, s * 1.25); return vec4(mix(c.rgb, r, uAmt), c.a);
+}
+//@ gnd|Lọc GND xám|Phim và ống kính|0.6
+vec4 fx(vec2 uv) { vec4 c = T(uv); float y = 1.0 - uv.y, k = smoothstep(0.62, 0.3, y); return vec4(c.rgb * pow(2.0, -2.4 * uAmt * k), c.a); }
+//@ gndblue|Lọc GND xanh|Phim và ống kính|0.6
+vec4 fx(vec2 uv) { vec4 c = T(uv); float y = 1.0 - uv.y, k = smoothstep(0.62, 0.25, y) * uAmt; return vec4(c.rgb * mix(vec3(1.0), vec3(0.34, 0.55, 0.92), k), c.a); }
+//@ gndsunset|Lọc GND hoàng hôn|Phim và ống kính|0.6
+vec4 fx(vec2 uv) { vec4 c = T(uv); float y = 1.0 - uv.y, k = smoothstep(0.68, 0.25, y) * uAmt; return vec4(c.rgb * mix(vec3(1.0), mix(vec3(1.0, 0.62, 0.3), vec3(0.72, 0.36, 0.5), smoothstep(0.4, 0.0, y)), k), c.a); }
+//@ gndlow|Lọc GND ngược|Phim và ống kính|0.5
+vec4 fx(vec2 uv) { vec4 c = T(uv); float y = 1.0 - uv.y, k = smoothstep(0.42, 0.75, y); return vec4(c.rgb * pow(2.0, -2.4 * uAmt * k), c.a); }
+//@ cpl|Kính phân cực|Phim và ống kính|0.5
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec3 h = rgb2hsv(clamp(c.rgb / max(c.a, 1e-4), 0.0, 1.0)); float a = h.x * 6.0, k = max(0.0, 1.0 - abs(a - 3.6) / 1.1) * smoothstep(0.08, 0.35, h.y), g = max(0.0, 1.0 - abs(a - 1.8) / 1.0);
+  h.y = min(1.0, h.y * (1.0 + (k * 0.7 + g * 0.35) * uAmt)); h.z *= 1.0 - k * 0.42 * uAmt; return vec4(hsv2rgb(h) * c.a, c.a);
+}
+//@ star|Kính tia sao|Phim và ống kính|0.5
+vec4 fx(vec2 uv) {
+  vec4 c = T(uv); vec2 px = min(uRes.x, uRes.y) / uRes * 0.16; vec3 s = vec3(0.0);
+  for (int i = 1; i <= 24; i++) { float f = float(i) / 24.0, w = (1.0 - f) * (1.0 - f); for (int j = 0; j < 4; j++) { float a = 0.785398 + 1.570796 * float(j); vec3 n = T(uv + px * f * vec2(cos(a), sin(a))).rgb; s += n * smoothstep(0.86, 1.0, lum(n)) * w; } }
+  return vec4(screen(c.rgb, s / 14.0 * 2.0 * uAmt), c.a);
+}
+//@ ca|Viền màu ống kính|Phim và ống kính|0.4
+vec4 fx(vec2 uv) { vec2 d = (uv - 0.5) * dot(uv - 0.5, uv - 0.5) * 0.09 * uAmt; vec4 c = T(uv); return vec4(T(uv - d).r, c.g, T(uv + d).b, c.a); }
 //@ film|Phim cũ|Hoài cổ|0.6
 vec4 fx(vec2 uv) {
   float t = floor(uTime * 16.0); vec2 p = uv + vec2(0.0, (hash(vec2(t, 1.0)) - 0.5) * 0.008 * uAmt); vec4 c = T(p); vec3 r = mix(c.rgb, lum(c.rgb) * vec3(1.08, 0.95, 0.74), uAmt);

@@ -54,7 +54,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class VTool { NONE, LOOK, FX, ADJUST, SPEED, VOLUME, FRAME, TEXT, STICKER, PLACE, KEY, SOUND, TRANS, LENGTH, MOVE, VOICE, AI, GLIDE, MATTE }
+private enum class VTool { NONE, LOOK, FILM, FX, ADJUST, SPEED, VOLUME, FRAME, TEXT, STICKER, PLACE, KEY, SOUND, TRANS, LENGTH, MOVE, VOICE, AI, GLIDE, MATTE }
 
 fun clock(ms: Long) = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
@@ -162,8 +162,8 @@ fun VideoScreen(vm: VideoVM, onExit: () -> Unit) {
                     Chips(Cut.entries, { it.label }, { it == target.cut }) { k -> vm.editClip { it.copy(cut = k) } }
                     Text(if (pip != null) "Xóa nền thì thấy video ở hàng chính phía sau người." else "Muốn thay nền khác: bấm Chồng lên cho clip này, rồi đặt ảnh hoặc video làm nền ở hàng chính.", color = Dim, style = Txt.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 } }
-                VTool.LOOK -> PanelBox("Bộ lọc · $nth", { tool = VTool.NONE }, { if (target?.grade?.look != null) all { it.copy(grade = it.grade.copy(look = target.grade.look, lookAmt = target.grade.lookAmt)) } }) {
-                    if (target != null) LookPanel(ctx, target.grade, src, srcKey) { k, g -> vm.editClip(k) { it.copy(grade = g) } } }
+                VTool.LOOK, VTool.FILM -> PanelBox(if (tool == VTool.FILM) "Màu phim · $nth" else "Bộ lọc · $nth", { tool = VTool.NONE }, { if (target?.grade?.look != null) all { it.copy(grade = it.grade.copy(look = target.grade.look, lookAmt = target.grade.lookAmt)) } }) {
+                    if (target != null) LookPanel(ctx, target.grade, src, srcKey, tool == VTool.FILM) { k, g -> vm.editClip(k) { it.copy(grade = g) } } }
                 VTool.FX -> PanelBox("Hiệu ứng · $nth", { tool = VTool.NONE }, { if (target?.fx?.isNotEmpty() == true) all { it.copy(fx = target.fx) } }) {
                     if (target != null) FxPanel(ctx, target.fx, src, srcKey) { k, f -> vm.editClip(k) { it.copy(fx = f) } } }
                 VTool.ADJUST -> PanelBox("Chỉnh màu · $nth", { tool = VTool.NONE }, { if (target?.grade?.adj?.isNotEmpty() == true) all { it.copy(grade = it.grade.copy(adj = target.grade.adj)) } }) {
@@ -283,7 +283,7 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
     val drop = Act(Icons.Outlined.Delete, "Xóa", true) { vm.deleteSelected() }
     val split = Act(Icons.Outlined.ContentCut, "Tách") { vm.split() }
     val auto = Group("Tự động") { open(VTool.AI) }
-    fun tint(vararg more: Act?) = Group("Màu", listOfNotNull(Act(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) }, Act(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) }, Act(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) }, *more))
+    fun tint(vararg more: Act?) = Group("Màu", listOfNotNull(Act(Icons.Outlined.PhotoFilter, "Bộ lọc") { open(VTool.LOOK) }, Act(Icons.Outlined.CameraRoll, "Màu phim") { open(VTool.FILM) }, Act(Icons.Outlined.AutoAwesome, "Hiệu ứng") { open(VTool.FX) }, Act(Icons.Outlined.Tune, "Chỉnh màu") { open(VTool.ADJUST) }, *more))
     val frame = Act(Icons.Outlined.AspectRatio, "Khung hình") { open(VTool.FRAME) }
     when {
         vm.overlay != null -> Dock(listOf(Group("Chữ", listOfNotNull(Act(Icons.Outlined.Edit, "Sửa") { vm.openPath = false; open(VTool.TEXT) },
@@ -293,7 +293,7 @@ private fun Tools(vm: VideoVM, open: (VTool) -> Unit, addClip: () -> Unit, addPi
             auto,
             Group("Cắt", listOfNotNull(split, if (clip.image) Act(Icons.Outlined.Timer, "Thời lượng") { open(VTool.LENGTH) } else Act(Icons.Outlined.Speed, "Tốc độ") { open(VTool.SPEED) },
                 if (pip == null) Act(Icons.Outlined.PauseCircle, "Dừng hình") { vm.freeze() } else null, copy, drop)),
-            tint(Act(Icons.Outlined.Portrait, "Nền sau người") { open(VTool.MATTE) }, if (pip != null) Act(Icons.Outlined.Wallpaper, "Xóa phông") { open(VTool.KEY) } else null),
+            tint(if (pip != null) Act(Icons.Outlined.Wallpaper, "Xóa phông") { open(VTool.KEY) } else Act(Icons.Outlined.Portrait, "Nền sau người") { open(VTool.MATTE) }),
             Group("Khung", (if (pip != null) listOf(Act(Icons.Outlined.OpenWith, "Vị trí") { open(VTool.PLACE) }, Act(Icons.Outlined.Gesture, "Di chuyển") { open(VTool.MOVE) })
                 else listOf(frame, Act(Icons.Outlined.ZoomIn, "Chuyển động") { open(VTool.GLIDE) })) + listOf(
                 Act(Icons.Outlined.Rotate90DegreesCw, "Quay 90°") { vm.editClip { it.copy(turns = (it.turns + 1) % 4) } }, Act(Icons.Outlined.Flip, "Lật") { vm.editClip { it.copy(flip = !it.flip) } })),

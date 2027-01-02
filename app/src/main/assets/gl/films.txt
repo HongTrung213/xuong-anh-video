@@ -1,0 +1,149 @@
+# Màu phim, số nguyên là phần trăm. Phim màu:
+# mã|tên|nhóm|sáng đậm màu phai|ám vùng tối|ám vùng sáng|gamma|đổi sắc lục lam đỏ|độ tươi lục lam đỏ|hạt quầng
+portra160|Portra 160|Kodak|4 10 -6 6|1 1 2|4 2 -2|95 97 100|-14 -6 6|-18 -12 -4|10 0
+portra160nc|Portra 160 NC|Kodak|4 4 -14 8|1 1 1|3 2 -1|95 97 99|-10 -4 4|-20 -16 -8|11 0
+portra160vc|Portra 160 VC|Kodak|3 18 8 4|1 0 2|4 2 -3|96 98 101|-12 -4 6|-8 -2 4|11 0
+portra400|Portra 400|Kodak|6 12 -2 8|1 2 2|6 3 -4|93 97 102|-22 -10 9|-16 -10 0|18 0
+portra400nc|Portra 400 NC|Kodak|6 5 -12 10|2 2 2|5 3 -2|93 96 100|-16 -8 7|-22 -18 -6|19 0
+portra400vc|Portra 400 VC|Kodak|4 22 10 5|1 1 3|6 3 -5|95 98 103|-20 -8 8|-6 -2 6|20 0
+portra400a|Portra 400 dư sáng|Kodak|16 2 -8 14|3 3 3|4 3 0|88 92 96|-18 -10 9|-20 -14 -2|15 0
+portra800|Portra 800|Kodak|3 18 4 8|3 1 4|8 3 -5|94 99 102|-18 -4 8|-12 -4 6|30 4
+portra800p|Portra 800 đẩy 1 bậc|Kodak|0 32 10 6|5 0 5|9 3 -7|95 101 103|-18 -2 8|-10 0 10|40 6
+ektar100|Ektar 100|Kodak|0 30 24 0|-2 0 3|5 1 -4|99 101 101|-6 2 -4|6 14 18|8 0
+ektar25|Ektar 25|Kodak|1 26 16 0|-1 0 2|3 1 -2|99 100 100|-4 0 -2|4 8 12|4 0
+gold100|Gold 100|Kodak|4 14 8 8|3 1 -2|7 4 -7|94 97 106|-20 -12 10|-6 -14 6|16 0
+gold200|Gold 200|Kodak|4 16 10 10|4 2 -2|10 6 -10|93 97 109|-26 -16 14|-4 -18 8|22 0
+gold400|Gold 400|Kodak|3 20 8 10|5 2 -1|10 5 -9|94 98 109|-24 -12 12|-8 -16 8|30 0
+gold200c|Gold 200 để lâu năm|Kodak|5 2 -14 26|9 4 3|9 6 -12|92 98 109|-28 -18 12|-24 -28 -4|34 0
+colorplus|ColorPlus 200|Kodak|5 10 2 14|5 3 0|8 5 -7|94 97 107|-24 -18 10|-12 -22 4|26 0
+ultramax|UltraMax 400|Kodak|4 20 14 8|2 1 2|8 4 -7|95 98 104|-18 -8 8|0 -4 12|28 0
+ultramax800|UltraMax 800|Kodak|2 24 10 10|4 1 4|9 4 -7|96 99 104|-18 -6 8|-4 -4 10|42 3
+proimage|ProImage 100|Kodak|3 16 10 6|2 1 0|7 3 -5|95 98 104|-12 -6 10|0 -6 12|17 0
+royalgold|Royal Gold 25|Kodak|2 22 14 2|2 0 0|7 4 -5|97 99 103|-14 -4 6|2 2 10|6 0
+royalgold400|Royal Gold 400|Kodak|3 22 10 7|3 1 1|8 4 -6|95 98 104|-16 -6 8|-2 -4 10|27 0
+vericolor|Vericolor III|Kodak|4 4 -12 14|4 2 1|6 4 -4|94 97 103|-20 -10 12|-26 -20 0|18 0
+funsaver|Máy dùng một lần|Kodak|3 26 12 16|4 3 4|10 6 -8|95 97 105|-22 -12 10|-4 -10 12|44 3
+ektachrome|Ektachrome E100|Kodak slide|0 24 6 0|-2 0 5|0 1 2|101 100 96|4 2 -4|4 8 4|8 0
+e100vs|Ektachrome E100VS|Kodak slide|-1 34 30 0|-1 -1 4|3 1 -2|101 101 98|2 4 -4|14 18 18|9 0
+e100g|Ektachrome E100G|Kodak slide|1 20 2 0|-1 0 3|1 1 1|100 100 98|2 0 -2|0 4 2|7 0
+e200|Ektachrome E200|Kodak slide|0 20 -2 4|1 0 5|3 1 0|99 101 98|0 2 0|-6 4 4|18 0
+e160t|Ektachrome 160T|Kodak slide|-1 24 0 2|-4 0 10|-3 1 6|105 101 90|8 2 -6|0 10 -6|20 0
+ektavintage|Ektachrome thập niên 60|Kodak slide|2 18 -6 10|-4 2 9|2 4 -3|102 97 97|-6 -14 0|-10 -4 2|22 0
+kodachrome25|Kodachrome 25|Kodak slide|-2 32 10 0|1 -1 0|6 2 -3|100 102 104|-16 4 2|-14 6 20|5 0
+kodachrome64|Kodachrome 64|Kodak slide|-2 36 12 0|3 -1 -1|7 2 -4|99 103 105|-20 6 3|-18 4 26|9 0
+kodachrome200|Kodachrome 200|Kodak slide|-1 34 4 3|4 0 0|8 3 -5|98 102 106|-20 4 6|-20 -2 22|24 0
+kodachrome40|Kodachrome 1940|Kodak slide|1 28 -4 12|7 1 -2|10 5 -9|96 102 110|-28 -10 6|-26 -14 24|26 0
+elite|Elite Chrome 100|Kodak slide|0 28 16 0|0 0 3|3 2 -1|100 100 98|-4 2 0|6 10 12|9 0
+elitexc|Elite Chrome EBX|Kodak slide|-1 32 24 0|1 -1 4|5 1 -3|100 102 99|-4 4 0|10 14 20|11 0
+aerochrome|Aerochrome hồng ngoại|Kodak slide|0 30 20 0|4 -3 6|6 -1 1|99 104 97|-160 -20 -30|40 6 -10|20 3
+pro160s|Pro 160S|Fuji|5 6 -8 6|0 2 2|2 2 0|95 95 97|6 -6 2|-12 -10 -8|10 0
+pro160c|Pro 160C|Fuji|3 18 4 3|-1 2 3|2 2 0|98 97 97|6 -4 0|0 2 0|11 0
+pro160ns|Pro 160NS|Fuji|5 9 -6 5|0 2 1|3 2 0|95 96 98|4 -6 4|-10 -8 -6|11 0
+pro400h|Pro 400H|Fuji|8 6 -6 10|-1 4 4|2 2 1|94 93 95|16 -14 2|-14 -14 -8|18 0
+pro400ha|Pro 400H dư sáng|Fuji|18 -4 -12 16|-1 5 6|1 2 3|90 88 90|22 -20 2|-20 -18 -8|14 0
+pro800z|Pro 800Z|Fuji|5 12 0 8|1 3 4|4 2 1|95 95 96|10 -8 2|-8 -6 -2|30 2
+reala|Superia Reala 100|Fuji|3 12 2 4|-1 2 1|2 2 -1|98 96 99|8 -4 2|-2 -2 0|10 0
+superia100|Superia 100|Fuji|3 16 10 5|-1 3 1|3 3 -2|98 95 100|8 -4 0|4 0 6|15 0
+superia200|Superia 200|Fuji|3 18 10 7|-2 4 2|4 4 -3|98 94 101|10 -6 0|6 0 6|21 0
+superia400|Superia X-TRA 400|Fuji|2 22 12 8|-3 5 3|4 4 -3|100 94 101|12 -6 -2|8 2 8|29 0
+superia800|Superia X-TRA 800|Fuji|1 26 8 10|-3 6 5|5 4 -3|101 94 100|14 -4 -2|4 4 8|42 3
+superia1600|Superia 1600|Fuji|0 28 2 14|-2 7 7|6 4 -3|101 95 99|14 -2 -2|0 2 6|58 5
+superiaold|Superia để lâu năm|Fuji|4 4 -16 26|-2 9 8|6 6 -6|100 94 103|14 -14 -4|-14 -18 -6|44 0
+c200|C200|Fuji|4 14 6 9|-1 5 1|4 4 -4|97 95 103|4 -12 4|0 -12 4|22 0
+fuji400|Fujifilm 400|Fuji|4 18 8 8|0 3 2|6 4 -5|96 96 103|-6 -8 6|0 -4 8|26 0
+natura|Natura 1600|Fuji|10 6 -2 14|0 4 6|5 3 1|93 93 95|12 -8 0|-8 -4 0|36 5
+press800|Press 800|Fuji|1 24 4 8|-2 4 6|3 3 -1|100 96 98|10 -2 0|0 2 4|40 2
+velvia50|Velvia 50|Fuji slide|-4 40 38 0|1 -1 4|3 1 -2|102 101 99|6 8 -6|24 20 18|6 0
+velvia100|Velvia 100|Fuji slide|-3 38 42 0|3 -2 6|4 0 0|101 103 98|4 10 -8|22 24 24|7 0
+velvia100f|Velvia 100F|Fuji slide|-2 34 26 0|0 0 3|3 2 -2|101 100 100|2 4 0|16 14 12|7 0
+provia100|Provia 100F|Fuji slide|0 24 6 0|-2 1 5|0 1 1|101 100 97|4 0 -2|4 6 2|8 0
+provia400f|Provia 400F|Fuji slide|0 22 0 3|-1 1 5|1 1 1|100 100 97|4 0 0|0 4 0|24 0
+provia400x|Provia 400X|Fuji slide|0 26 10 1|-1 1 4|2 2 0|101 99 98|6 2 -2|6 6 6|20 0
+astia|Astia 100F|Fuji slide|3 10 -4 2|1 1 3|3 1 1|97 98 97|4 -2 4|-4 0 -4|7 0
+sensia|Sensia 100|Fuji slide|1 20 4 1|0 2 3|2 2 -1|99 98 98|6 -2 0|2 4 2|10 0
+sensia400|Sensia 400|Fuji slide|0 22 -2 5|1 2 5|3 2 -1|99 99 98|8 -2 0|-4 2 2|28 0
+fortia|Fortia SP|Fuji slide|-2 40 54 0|3 -2 5|6 0 -1|100 104 99|4 10 -10|30 26 34|8 0
+fuji64t|Fuji 64T|Fuji slide|-1 24 2 0|-5 1 11|-4 1 7|106 100 89|10 2 -6|4 12 -6|9 0
+t160c|Trebi 400|Fuji slide|1 24 14 4|2 1 3|5 2 -3|98 100 101|2 2 2|8 2 12|25 0
+v50d|Vision3 50D|Điện ảnh|2 8 -6 6|-1 1 3|4 2 -3|99 98 100|-10 -8 4|-12 -6 -2|7 0
+v250d|Vision3 250D|Điện ảnh|1 12 -4 7|-2 1 5|6 2 -4|100 98 100|-12 -10 6|-14 -6 0|15 0
+v200t|Vision3 200T|Điện ảnh|0 12 -8 6|-4 1 8|2 2 1|103 99 94|-4 -8 2|-12 2 -6|14 0
+v500t|Vision3 500T|Điện ảnh|0 14 -6 9|-5 2 10|5 3 -1|104 98 93|-6 -10 4|-14 4 -2|28 0
+v500tp|Vision3 500T đẩy 1 bậc|Điện ảnh|-2 30 0 8|-6 3 11|8 3 -3|105 99 94|-6 -10 6|-10 8 4|40 3
+vision5219|Vision 5218|Điện ảnh|0 18 -10 8|-3 3 8|5 3 -3|102 97 96|-4 -14 4|-18 -2 -2|30 0
+exr5247|Eastman 5247|Điện ảnh|1 16 -4 12|4 1 3|7 4 -6|97 99 103|-22 -10 8|-20 -10 6|30 0
+exr5293|Eastman 5293|Điện ảnh|0 20 -10 14|5 2 7|8 4 -6|97 99 101|-18 -8 8|-22 -8 6|44 3
+print2383|Phim chiếu 2383|Điện ảnh|-2 40 6 0|-4 2 7|8 3 -7|102 100 101|-14 -14 8|-12 0 6|10 0
+print2393|Phim chiếu 2393|Điện ảnh|-3 48 10 0|-5 1 7|8 2 -8|103 102 102|-12 -12 6|-8 2 10|10 0
+fuji3513|Phim chiếu Fuji 3513|Điện ảnh|-1 34 2 1|-4 5 5|4 4 -5|102 97 102|6 -14 2|-4 -2 2|10 0
+eterna250d|Eterna 250D|Điện ảnh|3 2 -16 10|-1 3 4|3 3 -2|98 96 98|4 -12 2|-18 -14 -12|14 0
+eterna500t|Eterna 500T|Điện ảnh|1 6 -18 12|-4 4 9|1 3 1|102 96 94|8 -14 0|-18 -6 -14|27 0
+eternavivid|Eterna Vivid 160T|Điện ảnh|0 22 2 4|-4 3 8|3 2 -1|103 98 95|6 -8 0|-4 6 0|14 0
+bleachbypass|Bỏ tẩy bạc|Điện ảnh|1 50 -48 2|-1 1 3|2 2 0|101 100 99|-6 -8 2|-20 -10 -4|36 0
+technicolor2|Technicolor 2 dải màu|Điện ảnh|0 24 -4 4|-4 4 4|10 3 -8|98 98 104|50 -60 14|-26 -20 20|22 0
+technicolor3|Technicolor 3 dải màu|Điện ảnh|0 34 34 0|1 -1 1|6 3 -5|99 101 102|-6 0 2|16 14 32|12 0
+cs50d|CineStill 50D|CineStill|3 12 0 6|-1 2 4|4 3 -2|98 97 99|-6 -8 4|-8 -2 0|8 22
+cs400d|CineStill 400D|CineStill|4 14 0 9|1 2 4|7 3 -3|95 97 99|-12 -8 8|-12 -4 4|22 40
+cs400ds|CineStill 400D hoàng hôn|CineStill|3 20 8 8|5 1 6|13 4 -6|93 99 101|-16 -4 10|-12 0 12|24 50
+cs800t|CineStill 800T|CineStill|1 20 4 8|-7 3 13|3 3 3|106 97 89|6 -14 2|-8 12 4|34 85
+cs800tp|CineStill 800T đẩy 1 bậc|CineStill|-2 36 10 7|-8 3 15|5 3 1|107 98 89|6 -14 2|-4 16 10|48 100
+cs800tn|CineStill 800T đèn neon|CineStill|-2 28 24 4|-3 -1 18|8 -1 7|103 103 87|16 14 -14|4 24 22|34 100
+cs800tw|CineStill 800T lọc 85|CineStill|2 18 2 8|0 2 4|8 4 -4|97 98 101|-8 -10 6|-10 0 4|32 80
+cs800tg|CineStill 800T ánh xanh lục|CineStill|0 24 0 10|-8 8 7|2 6 -3|107 93 97|10 -24 -4|4 2 2|38 75
+csredrum|RedRum đỏ|CineStill|0 30 -20 2|14 -6 -4|20 -4 -12|84 112 118|-40 -20 0|-40 -40 30|30 40
+vista100|Agfa Vista 100|Agfa|3 16 10 5|3 0 2|6 2 -3|96 99 101|-10 -2 -2|-4 0 14|14 0
+vista200|Agfa Vista 200|Agfa|3 20 12 8|4 1 2|8 3 -5|95 98 103|-12 -6 0|-2 -4 18|21 0
+vista400|Agfa Vista 400|Agfa|2 24 14 9|5 0 4|8 2 -4|96 100 102|-12 -2 -2|-4 0 20|30 0
+vista800|Agfa Vista 800|Agfa|1 26 8 12|6 1 6|9 3 -5|97 100 101|-10 0 -2|-8 0 18|44 3
+ultra50|Agfa Ultra 50|Agfa|-1 32 34 0|3 -1 3|7 1 -4|99 103 101|-10 4 -4|8 12 34|8 0
+ultra100|Agfa Ultra 100|Agfa|0 28 28 1|2 0 3|6 2 -4|99 101 101|-8 2 -2|6 10 28|11 0
+optima100|Agfa Optima 100|Agfa|2 14 2 3|1 1 2|4 2 -1|97 98 99|-6 -2 0|-4 2 8|12 0
+optima400|Agfa Optima 400|Agfa|2 18 0 6|3 1 4|5 2 -2|97 99 100|-6 0 0|-8 2 10|28 0
+portrait160|Agfa Portrait 160|Agfa|6 2 -12 7|3 1 2|5 2 0|93 97 98|-8 -6 4|-20 -14 0|11 0
+precisa|Agfa CT Precisa|Agfa|-1 30 12 0|-4 1 9|0 1 2|103 100 94|6 4 -6|6 16 6|10 0
+agfachrome|Agfachrome 1970|Agfa|3 12 -12 16|7 2 2|9 5 -7|94 99 106|-24 -24 4|-24 -24 14|26 0
+agfacolor|Agfacolor 1940|Agfa|4 6 -26 18|6 4 3|8 6 -6|95 97 105|-20 -34 10|-34 -36 6|34 0
+sx70|Polaroid SX-70|Polaroid|4 -4 -10 26|5 5 2|10 6 -8|92 96 106|-20 -24 8|-22 -24 0|12 0
+sx70b|SX-70 Blend|Polaroid|5 2 -16 20|2 5 6|8 5 -5|94 95 102|-12 -24 6|-26 -18 -6|13 0
+timezero|Time-Zero|Polaroid|6 4 2 20|2 6 5|12 7 -10|92 95 108|-24 -34 12|-10 -16 6|12 0
+p600|Polaroid 600|Polaroid|3 12 -6 18|-2 4 8|8 5 -5|96 96 101|-8 -18 4|-16 -6 2|13 0
+p600new|Polaroid 600 bản mới|Polaroid|5 6 -12 22|4 3 7|10 5 -6|92 97 103|-16 -14 10|-26 -14 2|16 0
+itype|Polaroid i-Type|Polaroid|4 10 -8 18|3 3 6|10 5 -5|93 97 102|-14 -10 8|-22 -10 4|15 0
+spectra|Polaroid Spectra|Polaroid|3 14 -2 15|-1 3 7|7 4 -3|97 97 100|-6 -14 2|-12 -4 4|12 0
+p690|Polaroid 690|Polaroid|1 18 2 8|-2 2 7|5 3 -2|99 98 99|-2 -12 2|-8 0 4|10 0
+p669|Polaroid 669|Polaroid|2 12 -12 14|-3 5 9|7 5 -6|99 96 100|-4 -24 4|-20 -6 -2|12 0
+p669old|Polaroid 669 quá hạn|Polaroid|4 -6 -28 28|-4 9 13|10 7 -10|100 94 101|6 -36 8|-28 -14 -8|20 0
+p88|Polaroid 88|Polaroid|2 16 0 12|3 2 5|8 4 -4|96 98 101|-10 -10 6|-14 -4 6|11 0
+poldusk|Polaroid tím chiều|Polaroid|2 4 -8 22|7 0 12|12 3 2|93 101 96|-20 12 -10|-24 4 4|14 0
+polblue|Polaroid hai tông xanh|Polaroid|2 14 -30 14|-10 2 18|-4 4 4|110 98 88|20 -14 -6|-30 10 -30|16 0
+instaxmini|Instax Mini|Polaroid|8 16 4 8|-1 2 5|3 2 1|96 95 95|8 -8 2|-2 2 2|7 0
+instaxwide|Instax Wide|Polaroid|6 20 6 6|-2 2 5|3 2 0|98 97 96|8 -6 2|0 4 4|6 0
+instaxsq|Instax Square|Polaroid|5 22 8 7|-1 2 7|4 1 1|97 98 95|6 -4 0|0 6 6|7 0
+instaxflash|Instax đèn flash|Polaroid|20 24 2 6|-3 2 7|2 2 3|91 91 90|10 -8 2|-4 4 2|9 0
+fp100c|Fuji FP-100C|Polaroid|1 24 8 3|-3 2 7|3 2 -1|101 98 97|6 -6 0|0 6 6|7 0
+fp100cn|FP-100C bản âm|Polaroid|4 18 -12 16|-7 8 12|8 8 -10|102 93 99|10 -34 8|-10 0 -4|24 0
+lomo100|Lomography 100|Lomo, phim lạ|3 24 18 4|3 1 1|7 3 -5|97 99 103|-14 -4 4|4 2 14|15 0
+lomo400|Lomography 400|Lomo, phim lạ|2 28 20 6|2 1 5|7 3 -6|98 99 103|-12 0 2|6 6 16|28 0
+lomo800|Lomography 800|Lomo, phim lạ|1 28 16 9|4 0 8|9 3 -6|97 101 102|-10 4 0|0 8 18|42 4
+lomopurple|LomoChrome Purple|Lomo, phim lạ|2 20 4 6|5 0 7|4 1 3|97 102 97|290 -30 8|20 -6 -4|26 0
+lomoturq|LomoChrome Turquoise|Lomo, phim lạ|1 22 6 4|-6 5 7|8 5 -6|103 97 100|20 -40 310|4 4 14|26 0
+lomometro|LomoChrome Metropolis|Lomo, phim lạ|0 34 -38 6|-1 2 3|3 3 -1|101 99 101|-14 -16 6|-30 -26 -6|28 0
+lomocolor92|LomoChrome Color 92|Lomo, phim lạ|3 14 -4 16|2 4 8|9 5 -5|96 97 101|8 -16 2|-10 -2 8|42 0
+redscale|Redscale|Lomo, phim lạ|4 22 -30 4|16 2 -10|22 8 -22|78 104 150|-30 -60 6|-40 -60 10|26 0
+redscale100|Redscale nhẹ|Lomo, phim lạ|6 14 -24 8|10 5 -6|16 11 -18|84 97 130|-30 -50 12|-30 -50 6|24 0
+xproslide|Tráng chéo E-6 sang C-41|Lomo, phim lạ|3 44 26 0|-8 5 10|8 9 -14|106 92 104|8 -14 2|12 8 14|20 0
+xprogreen|Tráng chéo ngả xanh|Lomo, phim lạ|2 40 16 2|-9 10 4|4 12 -12|110 88 106|10 -24 2|12 0 8|22 0
+xpromag|Tráng chéo ngả hồng|Lomo, phim lạ|2 38 18 2|10 -6 10|10 0 -4|94 108 97|-8 16 -10|-4 10 14|22 0
+xproneg|Tráng chéo C-41 sang E-6|Lomo, phim lạ|4 30 -10 8|2 4 12|6 6 -10|98 97 97|-10 -14 4|-18 -2 4|28 0
+konica100|Konica Centuria 100|Lomo, phim lạ|3 12 8 6|0 2 4|4 2 -1|97 97 98|4 2 0|2 6 6|14 0
+konica400|Konica Centuria 400|Lomo, phim lạ|2 18 8 9|1 2 6|6 3 -2|97 98 99|4 4 0|0 8 8|28 0
+konicaimp|Konica Impresa 50|Lomo, phim lạ|2 24 14 1|-1 1 3|3 1 -1|99 99 99|2 2 -2|8 10 10|5 0
+konica3200|Konica SR-G 3200|Lomo, phim lạ|2 20 -6 18|5 4 8|9 5 -4|96 98 100|0 0 2|-14 -2 4|68 5
+solaris|Ferrania Solaris 200|Lomo, phim lạ|4 10 -4 13|5 3 4|7 5 -4|95 97 103|-16 -14 6|-16 -16 2|26 0
+scotch|Scotch Chrome 1000|Lomo, phim lạ|1 22 -12 14|7 2 6|10 5 -7|96 100 103|-18 -6 6|-24 -8 10|62 4
+orwo|ORWO UT18|Lomo, phim lạ|2 16 -16 12|4 4 0|8 6 -9|96 97 107|-28 -30 8|-26 -30 8|26 0
+orwonc500|ORWO NC500|Lomo, phim lạ|2 8 -20 16|-3 7 6|5 6 -5|100 94 102|-10 -24 2|-20 -16 -6|40 6
+svema|Svema DS-50|Lomo, phim lạ|3 10 -18 18|8 2 6|9 6 -4|94 100 102|-22 -12 2|-30 -16 8|32 0
+phoenix|Harman Phoenix 200|Lomo, phim lạ|1 42 12 4|3 2 2|12 6 -9|96 98 106|-20 -20 10|-6 -6 20|38 45
+seagull|Phim Hải Âu 100|Lomo, phim lạ|4 6 -10 18|3 5 3|6 6 -6|96 96 105|-4 -20 4|-12 -20 2|26 0
+psych|Phim bọt màu|Lomo, phim lạ|4 18 12 12|12 -4 12|2 10 8|92 103 92|40 30 -30|6 6 6|22 0

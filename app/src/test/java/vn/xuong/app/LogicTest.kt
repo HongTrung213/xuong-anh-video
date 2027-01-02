@@ -17,7 +17,8 @@ class LogicTest {
 
     @Test fun catalogParses() {
         val c = Catalog { File("src/main/assets/gl/$it").readText() }
-        assertEquals(59, c.effects.size); assertEquals(18, c.transitions.size); assertEquals(36, c.looks.size)
+        assertEquals(71, c.effects.size); assertEquals(18, c.transitions.size); val films = c.looks.filter { it.film != null }; assertEquals(36, c.looks.size - films.size); assertEquals(195, films.size)
+        assertEquals(c.looks.size, c.looks.map { it.id }.toSet().size); assertEquals(films.size, films.map { it.name }.toSet().size); films.forEach { assertEquals(3, it.film!!.hue.size); assertEquals(3, it.film.sat.size); assertEquals(3, it.film.mono.size) }
         assertEquals(c.effects.size, c.effects.map { it.id }.toSet().size)
         c.looks.forEach { assertEquals(4, it.l1.size); assertEquals(3, it.shadow.size); assertEquals(3, it.light.size); assertEquals(3, it.gamma.size) }
     }

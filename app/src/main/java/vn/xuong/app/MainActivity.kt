@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 if (auto.isNotEmpty()) AutoSheet(auto, { auto = emptyList() }) { music, mood, len, a -> val u = auto; auto = emptyList(); page = Page.VIDEO; video.autoMake(u, music, mood, len, a) }
                 var pics by remember { mutableStateOf(emptyList<Uri>()) }
                 val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Collage.MAX)) { if (it.size == 1) { page = Page.PHOTO; photo.openPhoto(it[0]) } else pics = it }
-                if (pics.isNotEmpty()) CollageSheet(pics, { pics = emptyList() }) { cells, w, h, gap, c -> val u = pics; pics = emptyList(); page = Page.PHOTO; photo.collage(u, cells, w, h, gap, c) }
+                if (pics.isNotEmpty()) CollageSheet(pics, { pics = emptyList() }) { u, eyes, cells, w, h, gap, c -> pics = emptyList(); page = Page.PHOTO; photo.collage(u, eyes, cells, w, h, gap, c) }
                 when (page) {
                     Page.HOME -> Home(drafts,
                         { pickAuto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },

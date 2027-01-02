@@ -158,7 +158,7 @@ fun IconBtn(icon: ImageVector, label: String, enabled: Boolean = true, tint: Col
 @Composable
 fun Chip(text: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val back by animateColorAsState(if (active) Tint else Raised, tween(150), label = "chip")
-    Box(modifier.heightIn(min = 48.dp).selectable(active, interactionSource = null, indication = null, role = Role.RadioButton, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).semantics { contentDescription = text }.selectable(active, interactionSource = null, indication = null, role = Role.RadioButton, onClick = onClick), contentAlignment = Alignment.Center) {
         Box(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(back).then(if (active) Modifier.border(1.5.dp, Rose, RoundedCornerShape(20.dp)) else Modifier).clickable(onClick = onClick).clearAndSetSemantics { }.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             Text(text, color = Paper, style = Txt.labelLarge.copy(fontWeight = FontWeight.Medium), maxLines = 1)
         }
@@ -277,6 +277,18 @@ fun FxTile(name: String, thumb: ImageBitmap?, active: Boolean, onClick: () -> Un
     Column(Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).selectable(active, role = Role.RadioButton, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)).background(Raised).then(if (active) Modifier.border(3.dp, Rose, RoundedCornerShape(12.dp)) else Modifier)) {
             if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (active) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp).background(Rose, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = Ink) }
+        }
+        Text(name, style = Txt.labelMedium, color = if (active) Paper else Dim, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 4.dp).heightIn(min = 32.dp))
+    }
+}
+
+/** Ô chọn khung: thấy trọn cả khung, không cắt bớt. */
+@Composable
+fun FrameTile(name: String, thumb: ImageBitmap?, active: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(96.dp).clip(RoundedCornerShape(12.dp)).selectable(active, role = Role.RadioButton, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(96.dp, 120.dp).clip(RoundedCornerShape(12.dp)).background(Raised).then(if (active) Modifier.border(3.dp, Rose, RoundedCornerShape(12.dp)) else Modifier)) {
+            if (thumb != null) Image(thumb, null, Modifier.fillMaxSize().padding(10.dp), contentScale = ContentScale.Fit)
             if (active) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp).background(Rose, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = Ink) }
         }
         Text(name, style = Txt.labelMedium, color = if (active) Paper else Dim, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 4.dp).heightIn(min = 32.dp))

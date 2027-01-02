@@ -51,6 +51,18 @@ class AiTest {
         assertNull("ảnh trơn không có người", Ops.cutout(ctx, Pix(Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF8090A0.toInt()) }), true))
     }
 
+    @Test fun `gợi ý bố cục giữ trọn khuôn mặt`() {
+        val pics = listOf(img("astronaut.png"), img("coffee.png")); val t = System.nanoTime()
+        val k = Brain.use(ctx) { ai -> pics.map { it.width / it.height.toFloat() to Vision.keep(ai, it) } }
+        println("gợi ý ${(System.nanoTime() - t) / 1_000_000} ms: " + k.joinToString { (o, q) -> "$o [${q.l} ${q.t} ${q.r} ${q.b}] ${q.weight}" })
+        val (own, face) = k[0]; assertTrue("mặt", face.cx in .35f.. .55f && face.weight == 1f); assertTrue("tách", k[1].second.cx in .35f.. .65f && k[1].second.weight > .5f)
+        val all = Collage.layouts(2); val ideas = Arrange.ideas(k, all, .8f); assertEquals(all.size, ideas.size); assertTrue(ideas.all { it.order.sorted() == listOf(0, 1) })
+        // Cách đứng đầu không được cắt phạm vào khuôn mặt
+        val best = ideas[0]; val c = all[best.layout][best.order.indexOf(0)]; val r = c.w / c.h * .8f
+        val w = if (own > r) r / own else 1f; val h = if (own > r) 1f else own / r
+        assertTrue("ô $c chứa đủ mặt", w >= (face.r - face.l) * .9f && h >= (face.b - face.t) * .9f)
+    }
+
     @Test fun `tự chỉnh và mịn da`() {
         val a = img("astronaut.png"); val b = img("coffee.png"); val dark = mapOf(Adj.EXPOSURE to -.8f, Adj.TEMP to -.35f); val ad = graded(a, dark); val bd = graded(b, dark)
         fun auto(x: Bitmap) = Brain.use(ctx) { Vision.tone(ctx, it, x) }.also { println("tone $it") }.let { graded(x, it) }

@@ -37,8 +37,8 @@ class DeviceTest {
     @Test fun everyEffectRuns() = runBlocking {
         val cat = Catalog.get(ctx); val gl = Offscreen.get(ctx)
         val src = Bitmap.createScaledBitmap(img("astronaut.png"), 128, 128, true)
-        val sheet = Bitmap.createBitmap(128 * 10, 128 * 10, Bitmap.Config.ARGB_8888); val c = Canvas(sheet); var n = 0
-        suspend fun one(name: String, g: Grade, f: List<FxUse>) { val r = gl.process(src, g, f); assertEquals(128, r.width); assertTrue("$name ra ảnh trống", spread(r) > 40); c.drawBitmap(r, n % 10 * 128f, n / 10 * 128f, null); n++ }
+        val sheet = Bitmap.createBitmap(128 * 20, 128 * 16, Bitmap.Config.ARGB_8888); val c = Canvas(sheet); var n = 0
+        suspend fun one(name: String, g: Grade, f: List<FxUse>) { val r = gl.process(src, g, f); assertEquals(128, r.width); assertTrue("$name ra ảnh trống", spread(r) > 40); c.drawBitmap(r, n % 20 * 128f, n / 20 * 128f, null); n++ }
         for (e in cat.effects) one(e.id, Grade(), listOf(FxUse(e.id, e.amt)))
         for (l in cat.looks) one(l.id, Grade(look = l.id), emptyList())
         dump("effects.jpg", sheet)
@@ -77,6 +77,22 @@ class DeviceTest {
         fun mid(p: Pix) = p.bmp.getColor(p.bmp.width / 2, p.bmp.height / 2).alpha()
         assertEquals(mid(mask!!), mid(back.layers[1].mask!!), .01f)
         store.list().filter { it.id == "t1" }.forEach(store::delete)
+    }
+
+    /** Vùng chỉnh chỉ đổi phần trong vùng, chồng phơi chỉ làm sáng thêm, khung che đúng viền. */
+    @Test fun regionsExposuresAndFrames() = runBlocking<Unit> {
+        val a = img("astronaut.png"); val b = img("coffee.png"); val r = DocRender(ctx)
+        val base = Layer("gốc", Place(256f, 256f), Pix(a), locked = true, grade = Grade(look = "portra400"))
+        val g = Region(Region.Kind.ROUND, base.id, size = .25f)
+        val spot = Layer("vùng", base.at, base.pix, mask = g.mask(512, 512), region = g, grade = Grade().with(Adj.EXPOSURE, 1f))
+        val one = r.full(Doc(512, 512, 0, listOf(base))); val two = r.full(Doc(512, 512, 0, listOf(base, spot)))
+        fun sum(c: Int) = (c and 255) + (c shr 8 and 255) + (c shr 16 and 255)
+        assertEquals("ngoài vùng giữ nguyên", one.getPixel(20, 20), two.getPixel(20, 20)); assertTrue("trong vùng sáng lên", sum(two.getPixel(256, 256)) > sum(one.getPixel(256, 256)) + 30)
+        val over = Layer("Phơi 2", Place(256f, 256f, .9f), Pix(b), blend = Blend.SCREEN, opacity = .75f)
+        val three = Doc(512, 512, 0, listOf(base, spot, over)); val lit = r.full(three)
+        for (p in 40..480 step 40) assertTrue(sum(lit.getPixel(p, 300)) >= sum(two.getPixel(p, 300)) - 6)
+        val f = Frames.put(three, Frames.all[0]); val out = r.full(f); assertEquals(f.w, out.width); assertTrue("lề phải là giấy trắng", sum(out.getPixel(4, 4)) > 690)
+        val s = Bitmap.createBitmap(1536, 560, Bitmap.Config.ARGB_8888); val c = Canvas(s); for ((i, q) in listOf(two, lit, out).withIndex()) c.drawBitmap(q, null, Rect(i * 512, 0, i * 512 + q.width * 560 / maxOf(560, q.height), q.height * 560 / maxOf(560, q.height)), null); dump("film.jpg", s)
     }
 
     @Test fun exportSilentClip() = runBlocking {
